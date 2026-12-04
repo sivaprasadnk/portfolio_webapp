@@ -16,12 +16,16 @@ class MediaStorageService {
 
   final Future<Directory> Function() _baseDirectoryResolver;
 
-  static const String galleryAlbumName = 'YT Downloader';
+  static const String galleryAlbumName = 'StreamSave Studio';
   static const String _libraryFolderName = 'yt_downloader_library';
   static const String _indexFileName = 'library_index.json';
 
   static const MethodChannel _shareIntentChannel = MethodChannel(
     'dev.sivaprasadnk.yt_downloader_mobile/share_intent',
+  );
+
+  static const MethodChannel _nativeMediaChannel = MethodChannel(
+    'dev.sivaprasadnk.yt_downloader_mobile/native_media',
   );
 
   Future<Directory> getLibraryDirectory() async {
@@ -108,6 +112,7 @@ class MediaStorageService {
     required String formatBadge,
     required SavedMediaKind kind,
     bool savedToGallery = false,
+    bool savedToDownloads = false,
   }) async {
     final file = File(filePath);
     final sizeBytes = await file.exists() ? await file.length() : 0;
@@ -126,6 +131,7 @@ class MediaStorageService {
       kind: kind,
       savedAt: DateTime.now(),
       savedToGallery: savedToGallery,
+      savedToDownloads: savedToDownloads,
     );
 
     final current = await loadSavedItems();
@@ -169,12 +175,94 @@ class MediaStorageService {
     await _persistItems(const []);
   }
 
+  Future<void> deleteTempFile(String filePath) async {
+    try {
+      final f = File(filePath);
+      if (await f.exists()) {
+        await f.delete();
+      }
+    } catch (_) {}
+  }
+
   Future<void> saveVideoToGallery(String filePath) async {
     await Gal.putVideo(filePath, album: galleryAlbumName);
   }
 
   Future<void> saveImageToGallery(String filePath) async {
     await Gal.putImage(filePath, album: galleryAlbumName);
+  }
+
+  Future<bool> supportsAv1Muxing() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      final supported = await _nativeMediaChannel.invokeMethod<bool>(
+        'supportsAv1Muxing',
+      );
+      return supported ?? true;
+    } on MissingPluginException {
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> muxVideoAndAudio({
+    required String videoPath,
+    required String audioPath,
+    required String outputPath,
+    required String container,
+  }) async {
+    try {
+      final ok = await _nativeMediaChannel.invokeMethod<bool>(
+        'muxVideoAndAudio',
+        <String, dynamic>{
+          'videoPath': videoPath,
+          'audioPath': audioPath,
+          'outputPath': outputPath,
+          'container': container,
+        },
+      );
+      return ok == true && await File(outputPath).exists();
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> saveFileToPublicDownloads(
+    String filePath, {
+    required String fileName,
+    required String mimeType,
+  }) async {
+    try {
+      final saved = await _nativeMediaChannel.invokeMethod<String>(
+        'saveFileToPublicDownloads',
+        <String, dynamic>{
+          'filePath': filePath,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        },
+      );
+      return saved != null && saved.isNotEmpty;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openDownloadsFolder() async {
+    try {
+      final ok = await _nativeMediaChannel.invokeMethod<bool>(
+        'openDownloadsFolder',
+      );
+      return ok == true;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> openGallery() async {

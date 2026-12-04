@@ -2,12 +2,12 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 enum YtUrlKind {
   watch('VIDEO'),
-  shorts('SHORTS'),
-  music('YT MUSIC'),
+  shorts('SHORT'),
+  music('AUDIO'),
   live('LIVE'),
-  shortLink('YOUTU.BE'),
+  shortLink('SHARE LINK'),
   embed('EMBED'),
-  rawId('VIDEO ID');
+  rawId('STREAM ID');
 
   const YtUrlKind(this.badge);
   final String badge;
@@ -40,6 +40,28 @@ class ParsedYoutubeTarget {
         videoId: trimmed,
         kind: YtUrlKind.rawId,
       );
+    }
+
+    if (trimmed.toLowerCase().startsWith('ytdownloader://') ||
+        trimmed.toLowerCase().startsWith('streamsave://')) {
+      final deepUri = Uri.tryParse(trimmed);
+      if (deepUri != null) {
+        final embedded =
+            deepUri.queryParameters['url'] ?? deepUri.queryParameters['v'];
+        if (embedded != null && embedded.isNotEmpty) {
+          final parsed = tryParse(embedded);
+          if (parsed != null) return parsed;
+        }
+        final hostOrSeg = deepUri.pathSegments.isNotEmpty
+            ? deepUri.pathSegments.last
+            : deepUri.host;
+        if (_rawIdRegex.hasMatch(hostOrSeg)) {
+          return ParsedYoutubeTarget(
+            videoId: hostOrSeg,
+            kind: YtUrlKind.watch,
+          );
+        }
+      }
     }
 
     // Support shared strings from Android/iOS share sheets like:
@@ -169,6 +191,10 @@ class YtStreamOption {
     this.bitrate = 0,
     this.contentLengthBytes,
     this.nativeStreamInfo,
+    this.pairedAudioStream,
+    this.requestHeaders = const {},
+    this.videoId = '',
+    this.durationSeconds = 0,
   });
 
   final String itag;
@@ -184,6 +210,49 @@ class YtStreamOption {
   final int bitrate;
   final int? contentLengthBytes;
   final yte.StreamInfo? nativeStreamInfo;
+  final YtStreamOption? pairedAudioStream;
+  final Map<String, String> requestHeaders;
+  final String videoId;
+  final int durationSeconds;
+
+  bool get hasAudio =>
+      isAudioOnly || isCombined || pairedAudioStream != null;
+
+  int? get totalEstimatedBytes {
+    final base = contentLengthBytes;
+    final audioBytes = pairedAudioStream?.contentLengthBytes;
+    if (base != null && base > 0 && audioBytes != null && audioBytes > 0) {
+      return base + audioBytes;
+    }
+    return base;
+  }
+
+  YtStreamOption copyWith({
+    YtStreamOption? pairedAudioStream,
+    Map<String, String>? requestHeaders,
+    String? videoId,
+    int? durationSeconds,
+  }) {
+    return YtStreamOption(
+      itag: itag,
+      qualityLabel: qualityLabel,
+      container: container,
+      codecs: codecs,
+      mimeType: mimeType,
+      downloadUrl: downloadUrl,
+      isAudioOnly: isAudioOnly,
+      isCombined: isCombined,
+      resolutionHeight: resolutionHeight,
+      fps: fps,
+      bitrate: bitrate,
+      contentLengthBytes: contentLengthBytes,
+      nativeStreamInfo: nativeStreamInfo,
+      pairedAudioStream: pairedAudioStream ?? this.pairedAudioStream,
+      requestHeaders: requestHeaders ?? this.requestHeaders,
+      videoId: videoId ?? this.videoId,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+    );
+  }
 
   String get fileExtension {
     if (isAudioOnly) {
@@ -196,8 +265,23 @@ class YtStreamOption {
     return 'mp4';
   }
 
+  String get mimeTypeForExport {
+    switch (fileExtension) {
+      case 'mp4':
+        return 'video/mp4';
+      case 'webm':
+        return isAudioOnly ? 'audio/webm' : 'video/webm';
+      case 'm4a':
+        return 'audio/mp4';
+      case 'mp3':
+        return 'audio/mpeg';
+      default:
+        return mimeType;
+    }
+  }
+
   String get formattedSize {
-    final bytes = contentLengthBytes;
+    final bytes = totalEstimatedBytes;
     if (bytes == null || bytes <= 0) return 'Stream';
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(0)} KB';
@@ -396,6 +480,7 @@ class SavedMediaItem {
     required this.kind,
     required this.savedAt,
     this.savedToGallery = false,
+    this.savedToDownloads = false,
   });
 
   final String id;
@@ -408,6 +493,7 @@ class SavedMediaItem {
   final SavedMediaKind kind;
   final DateTime savedAt;
   final bool savedToGallery;
+  final bool savedToDownloads;
 
   String get thumbnailUrl => 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg';
 
@@ -419,7 +505,10 @@ class SavedMediaItem {
     return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  SavedMediaItem copyWith({bool? savedToGallery}) {
+  SavedMediaItem copyWith({
+    bool? savedToGallery,
+    bool? savedToDownloads,
+  }) {
     return SavedMediaItem(
       id: id,
       videoId: videoId,
@@ -431,6 +520,7 @@ class SavedMediaItem {
       kind: kind,
       savedAt: savedAt,
       savedToGallery: savedToGallery ?? this.savedToGallery,
+      savedToDownloads: savedToDownloads ?? this.savedToDownloads,
     );
   }
 
@@ -445,6 +535,7 @@ class SavedMediaItem {
         'kind': kind.name,
         'savedAt': savedAt.toIso8601String(),
         'savedToGallery': savedToGallery,
+        'savedToDownloads': savedToDownloads,
       };
 
   factory SavedMediaItem.fromJson(Map<String, dynamic> json) {
@@ -465,6 +556,7 @@ class SavedMediaItem {
       savedAt: DateTime.tryParse(json['savedAt'] as String? ?? '') ??
           DateTime.now(),
       savedToGallery: json['savedToGallery'] == true,
+      savedToDownloads: json['savedToDownloads'] == true,
     );
   }
 }
@@ -480,13 +572,13 @@ class YtSamplePreset {
   final String videoId;
   final String tag;
 
-  String get url => 'https://www.youtube.com/watch?v=$videoId';
+  String get url => videoId;
 
   static const List<YtSamplePreset> presets = [
     YtSamplePreset(
-      label: 'Me at the zoo',
-      videoId: 'jNQXAC9IVRw',
-      tag: '0:19 Classic',
+      label: 'Big Buck Bunny (CC-BY)',
+      videoId: 'aqz-KE-bpKQ',
+      tag: 'HD Open Movie',
     ),
     YtSamplePreset(
       label: 'Blender Sprite Fright',
@@ -494,9 +586,9 @@ class YtSamplePreset {
       tag: '4K Open Movie',
     ),
     YtSamplePreset(
-      label: 'Big Buck Bunny 60fps',
-      videoId: 'aqz-KE-bpKQ',
-      tag: 'HD Animation',
+      label: 'Classic Zoo Clip',
+      videoId: 'jNQXAC9IVRw',
+      tag: '0:19 Sample',
     ),
   ];
 }

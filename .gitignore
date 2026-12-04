@@ -53,6 +53,8 @@ app.*.map.json
 **/build/
 **/*.apk
 **/*.aab
+**/.gradle/
+**/local.properties
 node_modules/
 v2_racing_app/dist/
 

@@ -65,7 +65,7 @@ class _YtDownloaderMobileAppState extends State<YtDownloaderMobileApp> {
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: overlay,
           child: MaterialApp(
-            title: 'YT Downloader',
+            title: 'StreamSave Studio',
             debugShowCheckedModeBanner: false,
             theme: cfg.toThemeData(),
             home: YtHomeScreen(viewModel: _vm),

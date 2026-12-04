@@ -8,6 +8,25 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>YT Downloader</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>dev.sivaprasadnk.yt_downloader_mobile</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ytdownloader</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>youtube</string>
+		<string>https</string>
+		<string>http</string>
+	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>YT Downloader saves downloaded videos and HD thumbnails to your Photos library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

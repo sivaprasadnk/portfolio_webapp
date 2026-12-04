@@ -1,7 +1,7 @@
 name: yt_downloader_mobile
-description: "YouTube Downloader Studio - HD Video, HQ Audio, Thumbnails & Subtitles Mobile App"
+description: "StreamSave Studio - HD Video, HQ Audio, Covers & Subtitles Mobile App"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.2+3
 
 environment:
   sdk: ^3.11.5
@@ -16,6 +16,8 @@ dependencies:
   share_plus: ^13.3.1
   gal: ^3.0.0
   url_launcher: ^6.3.3
+  in_app_update: ^4.2.5
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:
@@ -24,6 +26,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icons/app_icon.png
   fonts:
     - family: Rajdhani
       fonts:

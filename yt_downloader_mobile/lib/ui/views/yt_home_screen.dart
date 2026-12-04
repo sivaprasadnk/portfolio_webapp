@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/services/app_update_service.dart';
 import '../../domain/models/yt_models.dart';
 import '../core/app_theme.dart';
 import '../view_models/yt_downloader_view_model.dart';
@@ -21,6 +22,7 @@ class YtHomeScreen extends StatefulWidget {
 class _YtHomeScreenState extends State<YtHomeScreen> {
   late final TextEditingController _urlController;
   bool _descriptionExpanded = false;
+  bool _isShowingLaunchUpdateDialog = false;
 
   YtDownloaderViewModel get _vm => widget.viewModel;
 
@@ -29,6 +31,9 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
     super.initState();
     _urlController = TextEditingController(text: _vm.rawUrlInput);
     _vm.addListener(_syncControllerFromVm);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkPendingLaunchUpdate();
+    });
   }
 
   void _syncControllerFromVm() {
@@ -38,6 +43,105 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
         selection: TextSelection.collapsed(offset: _vm.rawUrlInput.length),
       );
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkPendingLaunchUpdate();
+    });
+  }
+
+  void _checkPendingLaunchUpdate() {
+    if (!mounted || _isShowingLaunchUpdateDialog) return;
+    final candidate = _vm.consumePendingLaunchUpdatePrompt();
+    if (candidate == null) return;
+
+    _isShowingLaunchUpdateDialog = true;
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        final cfg = _vm.themeConfig;
+        return AlertDialog(
+          key: const ValueKey('launch_update_dialog'),
+          backgroundColor:
+              cfg.isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: cfg.cardBorder),
+          ),
+          title: Row(
+            children: [
+              const YtBrandLogo(size: 38),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Update Available',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: cfg.primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Version ${candidate.versionBadge} is available via ${candidate.source.label} (installed: ${_vm.appVersionInfo.displayLabel}).',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: cfg.primaryText.withValues(alpha: 0.88),
+                ),
+              ),
+              if (candidate.releaseNotes.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: cfg.cardSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: cfg.cardBorder),
+                  ),
+                  child: Text(
+                    candidate.releaseNotes,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      color: cfg.primaryText.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('Later'),
+            ),
+            FilledButton.icon(
+              key: const ValueKey('launch_update_download_button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: cfg.accent,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                Navigator.of(dialogCtx).pop();
+                _openSettingsSheet();
+                final res = await _vm.downloadAvailableUpdate();
+                _showFeedbackSnackBar(res);
+              },
+              icon: const Icon(Icons.system_update_alt_rounded, size: 18),
+              label: const Text('Download Update'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(() {
+      _isShowingLaunchUpdateDialog = false;
+    });
   }
 
   @override
@@ -110,7 +214,6 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
   }
 
   void _openSettingsSheet() {
-    final endpointController = TextEditingController(text: _vm.customEndpoint);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -120,218 +223,266 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
           listenable: _vm,
           builder: (context, _) {
             final cfg = _vm.themeConfig;
-            return DraggableScrollableSheet(
-              initialChildSize: 0.74,
-              minChildSize: 0.5,
-              maxChildSize: 0.94,
-              expand: false,
-              builder: (context, scrollController) {
-                return Container(
-                  decoration: BoxDecoration(
-                    color: cfg.isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(24),
-                    ),
-                    border: Border.all(color: cfg.cardBorder),
+            final ver = _vm.appVersionInfo;
+            final AppUpdateCandidate? update = _vm.availableUpdate;
+
+            return SafeArea(
+              top: false,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: cfg.isDark
+                      ? const Color(0xFF0F172A)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
                   ),
-                  child: ListView(
-                    controller: scrollController,
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      14,
-                      20,
-                      24 + MediaQuery.viewInsetsOf(context).bottom,
-                    ),
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 42,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: cfg.primaryText.withValues(alpha: 0.24),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+                  border: Border.all(color: cfg.cardBorder),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  14,
+                  20,
+                  24 + MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: cfg.primaryText.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(4),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Icon(Icons.tune_rounded, color: cfg.accent),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Studio Appearance & Engine',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                color: cfg.primaryText,
-                              ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Icon(Icons.settings_rounded, color: cfg.accent),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Settings',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: cfg.primaryText,
                             ),
                           ),
-                          IconButton(
-                            onPressed: () => Navigator.of(sheetCtx).pop(),
-                            icon: const Icon(Icons.close_rounded),
+                        ),
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(sheetCtx).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _StudioCard(
+                      config: cfg,
+                      child: Row(
+                        children: [
+                          const YtBrandLogo(size: 52),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'StreamSave Studio',
+                                      style: TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: cfg.primaryText,
+                                      ),
+                                    ),
+                                    _MiniBadge(
+                                      label: 'v${ver.fullVersion}',
+                                      color: cfg.accent,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Version ${ver.version} • Build ${ver.buildNumber}',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: cfg.primaryText.withValues(
+                                      alpha: 0.78,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _vm.updateStatusMessage,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: update != null
+                                        ? const Color(0xFF10B981)
+                                        : cfg.primaryText.withValues(
+                                            alpha: 0.65,
+                                          ),
+                                    fontWeight: update != null
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
+                    ),
+                    if (update != null) ...[
                       const SizedBox(height: 12),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        value: _vm.autoSaveToGallery,
-                        activeTrackColor: cfg.accent,
-                        title: const Text(
-                          'Auto-Save MP4 & Covers to Gallery',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: const Text(
-                          'Exports MP4 videos & JPEG thumbnails directly to your phone Photos/Gallery album in addition to the app Library.',
-                        ),
-                        onChanged: _vm.setAutoSaveToGallery,
-                      ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        value: cfg.isDark,
-                        activeTrackColor: cfg.accent,
-                        title: const Text(
-                          'Dark Studio Theme',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        onChanged: (v) =>
-                            _vm.updateTheme(cfg.copyWith(isDark: v)),
-                      ),
-                      const Divider(height: 24),
-                      Text(
-                        'VISUAL STYLE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.1,
-                          color: cfg.primaryText.withValues(alpha: 0.65),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: AppVisualStyle.values.map((style) {
-                          final selected = cfg.visualStyle == style;
-                          return ChoiceChip(
-                            avatar: Icon(style.icon, size: 16),
-                            label: Text(style.label),
-                            selected: selected,
-                            onSelected: (_) => _vm.updateTheme(
-                              cfg.copyWith(visualStyle: style),
+                      _StudioCard(
+                        config: cfg,
+                        borderOverride: const Color(0xFF10B981),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.new_releases_rounded,
+                                  size: 18,
+                                  color: Color(0xFF10B981),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Update ${update.versionBadge} • ${update.source.label}',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: cfg.primaryText,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'DYNAMIC BACKGROUND',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.1,
-                          color: cfg.primaryText.withValues(alpha: 0.65),
+                            if (update.releaseNotes.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                update.releaseNotes,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.35,
+                                  color: cfg.primaryText.withValues(
+                                    alpha: 0.76,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: DynamicBackgroundStyle.values.map((bg) {
-                          final selected = cfg.bgStyle == bg;
-                          return ChoiceChip(
-                            avatar: Icon(bg.icon, size: 16),
-                            label: Text(bg.label),
-                            selected: selected,
-                            onSelected: (_) =>
-                                _vm.updateTheme(cfg.copyWith(bgStyle: bg)),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'COLOR PALETTE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.1,
-                          color: cfg.primaryText.withValues(alpha: 0.65),
+                    ],
+                    const SizedBox(height: 14),
+                    if (_vm.isDownloadingUpdate)
+                      _InlineTileProgressBar(
+                        tileId: 'app_update',
+                        progress: _vm.updateDownloadProgress,
+                        stageLabel: _vm.updateStatusMessage,
+                        accent: cfg.accent,
+                        textColor: cfg.primaryText,
+                        onCancel: _vm.cancelUpdateDownload,
+                      )
+                    else if (update != null) ...[
+                      FilledButton.icon(
+                        key: const ValueKey('download_update_button'),
+                        onPressed: () async {
+                          final res = await _vm.downloadAvailableUpdate();
+                          _showFeedbackSnackBar(res);
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cfg.accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: BackgroundPalette.values.map((pal) {
-                          final selected = cfg.palette == pal;
-                          return ChoiceChip(
-                            avatar: CircleAvatar(
-                              radius: 7,
-                              backgroundColor: pal.primaryGlow,
-                            ),
-                            label: Text(pal.label),
-                            selected: selected,
-                            onSelected: (_) =>
-                                _vm.updateTheme(cfg.copyWith(palette: pal)),
-                          );
-                        }).toList(),
-                      ),
-                      const Divider(height: 28),
-                      Text(
-                        'CUSTOM STREAM NODE (OPTIONAL)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.1,
-                          color: cfg.primaryText.withValues(alpha: 0.65),
+                        icon: const Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 19,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Leave blank to use the built-in On-Device YouTube Engine + automatic companion fallback, or enter a custom Invidious/Cobalt instance URL.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cfg.primaryText.withValues(alpha: 0.7),
+                        label: Text(
+                          'Download Update (${update.versionBadge})',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
                       const SizedBox(height: 10),
-                      TextField(
-                        controller: endpointController,
-                        decoration: InputDecoration(
-                          hintText: 'https://your-instance.example.com',
-                          filled: true,
-                          fillColor: cfg.cardSurface,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          suffixIcon: IconButton(
-                            tooltip: 'Reset to default engine',
-                            icon: const Icon(Icons.restart_alt_rounded),
-                            onPressed: () {
-                              endpointController.clear();
-                              _vm.setCustomEndpoint('');
-                            },
-                          ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('check_update_button'),
+                        onPressed: _vm.isCheckingUpdate
+                            ? null
+                            : () async {
+                                final res = await _vm.checkForUpdates();
+                                _showFeedbackSnackBar(res);
+                              },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
-                        onSubmitted: _vm.setCustomEndpoint,
+                        icon: _vm.isCheckingUpdate
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: cfg.accent,
+                                ),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(
+                          _vm.isCheckingUpdate
+                              ? 'Checking for Updates...'
+                              : 'Check for Update',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                    ] else
                       FilledButton.icon(
-                        onPressed: () {
-                          _vm.setCustomEndpoint(endpointController.text);
-                          Navigator.of(sheetCtx).pop();
-                        },
-                        icon: const Icon(Icons.check_rounded),
-                        label: const Text('Apply Settings'),
+                        key: const ValueKey('check_update_button'),
+                        onPressed: _vm.isCheckingUpdate
+                            ? null
+                            : () async {
+                                final res = await _vm.checkForUpdates();
+                                _showFeedbackSnackBar(res);
+                              },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cfg.accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                        ),
+                        icon: _vm.isCheckingUpdate
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 19),
+                        label: Text(
+                          _vm.isCheckingUpdate
+                              ? 'Checking for Updates...'
+                              : 'Check for Update',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                    ],
-                  ),
-                );
-              },
+                  ],
+                ),
+              ),
             );
           },
         );
@@ -362,23 +513,7 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                   titleSpacing: 16,
                   title: Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [cfg.accent, cfg.secondary],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
+                      const YtBrandLogo(size: 38),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -386,7 +521,7 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'YT Downloader',
+                              'StreamSave Studio',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -414,21 +549,15 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                   ),
                   actions: [
                     IconButton(
-                      tooltip: cfg.isDark
-                          ? 'Switch to Light Mode'
-                          : 'Switch to Dark Mode',
-                      onPressed: () =>
-                          _vm.updateTheme(cfg.copyWith(isDark: !cfg.isDark)),
-                      icon: Icon(
-                        cfg.isDark
-                            ? Icons.light_mode_rounded
-                            : Icons.dark_mode_rounded,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Appearance & Stream Engine',
+                      key: const ValueKey('yt_settings_button'),
+                      tooltip: 'Settings',
                       onPressed: _openSettingsSheet,
-                      icon: const Icon(Icons.tune_rounded),
+                      icon: Badge(
+                        smallSize: 8,
+                        backgroundColor: const Color(0xFF10B981),
+                        isLabelVisible: _vm.availableUpdate != null,
+                        child: const Icon(Icons.settings_rounded),
+                      ),
                     ),
                     const SizedBox(width: 6),
                   ],
@@ -571,7 +700,7 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'YouTube Link or Video ID',
+                  'Media Stream URL or ID',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -616,7 +745,7 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
               color: cfg.primaryText,
             ),
             decoration: InputDecoration(
-              hintText: 'Paste YouTube, Shorts, Music, or youtu.be URL...',
+              hintText: 'Paste Open Media URL, Stream Link, or ID...',
               isDense: true,
               filled: true,
               fillColor: cfg.scaffoldBg.withValues(alpha: 0.55),
@@ -652,7 +781,14 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                 icon: const Icon(Icons.content_paste_rounded, size: 17),
                 label: const Text('Paste'),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const ValueKey('yt_share_input_link_button'),
+                onPressed: parsed == null ? null : _vm.shareCurrentVideoLink,
+                icon: const Icon(Icons.share_rounded, size: 17),
+                label: const Text('Share'),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: FilledButton.icon(
                   key: const ValueKey('yt_extract_button'),
@@ -673,7 +809,9 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                         )
                       : const Icon(Icons.bolt_rounded, size: 19),
                   label: Text(
-                    _vm.isLoading ? 'Extracting Streams...' : 'Extract Media',
+                    _vm.isLoading ? 'Extracting...' : 'Extract Media',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -783,9 +921,9 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
           _GuideBullet(
             icon: Icons.share_rounded,
             accent: cfg.accent,
-            title: 'Share Directly from YouTube App',
+            title: 'Share & Receive Media Links Anywhere',
             subtitle:
-                'Tap Share on any YouTube video or Short and choose YT Downloader to auto-extract.',
+                'Tap Share in browsers, open media portals, or chat apps and choose StreamSave Studio to auto-extract — or share links out anytime.',
           ),
           const SizedBox(height: 8),
           _GuideBullet(
@@ -959,7 +1097,7 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                       ),
                       onPressed: () => _openExternalUrl(info.watchUrl),
                       icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: const Text('YouTube'),
+                      label: const Text('Open Source'),
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
@@ -1108,12 +1246,16 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
 
     final modeColor = stream.isAudioOnly
         ? cfg.secondary
-        : (stream.isCombined
+        : (stream.hasAudio
             ? const Color(0xFF10B981)
             : const Color(0xFFF59E0B));
     final modeText = stream.isAudioOnly
         ? 'Audio Track'
-        : (stream.isCombined ? 'Video + Audio' : 'Video-Only HD');
+        : (stream.isCombined
+            ? 'Video + Audio'
+            : (stream.pairedAudioStream != null
+                ? 'HD + Audio'
+                : 'Video-Only HD'));
 
     return _StudioCard(
       key: ValueKey('tile_$tileId'),
@@ -1767,6 +1909,11 @@ class _YtHomeScreenState extends State<YtHomeScreen> {
                             label: 'IN GALLERY',
                             color: Color(0xFF10B981),
                           ),
+                        if (item.savedToDownloads)
+                          _MiniBadge(
+                            label: 'IN DOWNLOADS',
+                            color: cfg.secondary,
+                          ),
                       ],
                     ),
                   ],
@@ -2095,6 +2242,42 @@ class _GuideBullet extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class YtBrandLogo extends StatelessWidget {
+  const YtBrandLogo({
+    super.key,
+    this.size = 38,
+  });
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(size * 0.24);
+    return ClipRRect(
+      borderRadius: radius,
+      child: Image.asset(
+        'assets/icons/app_icon.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: const Color(0xFF0B0F19),
+            borderRadius: radius,
+          ),
+          child: Icon(
+            Icons.download_for_offline_rounded,
+            color: const Color(0xFF38BDF8),
+            size: size * 0.6,
+          ),
+        ),
+      ),
     );
   }
 }

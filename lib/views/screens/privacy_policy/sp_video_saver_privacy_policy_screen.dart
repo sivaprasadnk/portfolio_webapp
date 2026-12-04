@@ -19,7 +19,7 @@ class SpVideoSaverPrivacyPolicyScreen extends StatelessWidget {
           elevation: 0,
           automaticallyImplyLeading: false,
           title: Text(
-            'SP Video Saver • Privacy Policy',
+            'SP Video Downloader • Privacy Policy',
             style: context.displaySmall.copyWith(
               fontSize: 20,
               fontWeight: FontWeight.bold,
@@ -39,7 +39,7 @@ class SpVideoSaverPrivacyPolicyScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Privacy Policy for SP Video Saver / Downloader',
+                  'Privacy Policy for SP Video Downloader',
                   style: context.displayMedium.copyWith(
                     fontSize: isMobile ? 26 : 32,
                     fontWeight: FontWeight.bold,
@@ -56,7 +56,7 @@ class SpVideoSaverPrivacyPolicyScreen extends StatelessWidget {
                 const SizedBox(height: 18),
                 const _PolicyHeading('1. Overview'),
                 const _PolicyParagraph(
-                  'SP Video Saver / Downloader (dev.sivaprasadnk.universal_video_downloader_mobile) is an on-device mobile media utility for inspecting and saving open, Creative Commons, user-owned, and direct video and audio files. We respect your privacy and designed the application so that all link detection, stream downloading, Gallery export, and offline library management happen locally on your device.',
+                  'SP Video Downloader (dev.sivaprasadnk.universal_video_downloader_mobile) is an on-device mobile media utility for inspecting and saving open, Creative Commons, user-owned, and direct video and audio files. We respect your privacy and designed the application so that all link detection, stream downloading, Gallery export, and offline library management happen locally on your device.',
                 ),
                 const _PolicyHeading('2. Information Collection and Use'),
                 const _PolicyParagraph(
@@ -64,9 +64,9 @@ class SpVideoSaverPrivacyPolicyScreen extends StatelessWidget {
                 ),
                 const _PolicyHeading('3. Device Permissions'),
                 const _PolicyParagraph(
-                  'SP Video Saver / Downloader requests only the permissions strictly necessary for core app functionality:\n'
+                  'SP Video Downloader requests only the permissions strictly necessary for core app functionality:\n'
                   '• Internet (android.permission.INTERNET): Used directly on your device to inspect user-submitted or shared media URLs and download requested video or audio files.\n'
-                  '• Storage / Media Access (WRITE_EXTERNAL_STORAGE on Android 9 / API 29 and below, and scoped MediaStore write access on Android 10+): Used solely when exporting saved videos and media files to your device\'s Photos/Gallery album (SP Video Saver) and public Downloads folder (Download/SP Video Saver).',
+                  '• Storage / Media Access (WRITE_EXTERNAL_STORAGE on Android 9 / API 29 and below, and scoped MediaStore write access on Android 10+): Used solely when exporting saved videos and media files to your device\'s Photos/Gallery album (SP Video Downloader) and public Downloads folder (Download/SP Video Downloader).',
                 ),
                 const _PolicyHeading(
                   '4. External Link Sharing, Deep Links & Clipboard Detection',
@@ -83,7 +83,7 @@ class SpVideoSaverPrivacyPolicyScreen extends StatelessWidget {
                 ),
                 const _PolicyHeading("6. Children's Privacy"),
                 const _PolicyParagraph(
-                  'SP Video Saver / Downloader does not knowingly collect any personal information from anyone, including children under the age of 13.',
+                  'SP Video Downloader does not knowingly collect any personal information from anyone, including children under the age of 13.',
                 ),
                 const _PolicyHeading('7. Changes to This Privacy Policy'),
                 const _PolicyParagraph(

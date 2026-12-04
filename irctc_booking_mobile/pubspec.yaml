@@ -1,0 +1,29 @@
+name: irctc_booking_mobile
+description: "IRCTC RailAssist AI - Conversational Train Booking App powered by Model Context Protocol (MCP) & Gemini"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.6.0
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+executables:
+  irctc_mcp_server: irctc_mcp_server
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Rajdhani
+      fonts:
+        - asset: assets/fonts/Rajdhani-Regular.ttf

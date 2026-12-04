@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ReelGuard</string>
+    <string name="accessibility_service_label">ReelGuard Reels Monitor</string>
+    <string name="accessibility_service_description">Observes Instagram UI elements strictly on-device to distinguish Reels from feeds, stories, messages, and profiles, count daily Reels watched, and display your configured limit screen. No screen content, messages, or personal data ever leaves your device.</string>
+</resources>
