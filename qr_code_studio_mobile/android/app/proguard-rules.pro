@@ -9,6 +9,7 @@
 # Google Play Core / In-App Updates
 -keep class com.google.android.play.core.** { *; }
 -dontwarn com.google.android.play.core.**
+-dontwarn com.google.android.gms.**
 -dontwarn com.google.mlkit.**
 -dontwarn androidx.camera.**
 

@@ -314,7 +314,7 @@ void main() {
     expect(find.text('Aurora Orbs'), findsOneWidget);
     expect(find.text('Cyber Grid'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
-    expect(find.textContaining('1.0.2+8'), findsWidgets);
+    expect(find.textContaining('1.0.2+9'), findsWidgets);
 
     // Tap Rate App -> confirmation dialog appears first
     await tester.ensureVisible(

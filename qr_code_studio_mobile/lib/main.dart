@@ -334,7 +334,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
   bool _showCustomize = false;
 
   // Version & In-App Update state
-  String _appVersion = '1.0.2+8';
+  String _appVersion = '1.0.2+9';
   bool _isCheckingUpdate = false;
   String _updateStatusText = 'Check Google Play for latest version';
 
