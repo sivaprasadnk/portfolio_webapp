@@ -43,3 +43,15 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Release signing & build artifacts
+**/*.jks
+**/*.keystore
+**/key.properties
+**/KEYSTORE_INFO.md
+**/mapping.txt
+**/*.apk
+**/*.aab
+**/*.symbols
+**/.gradle/
+**/local.properties
