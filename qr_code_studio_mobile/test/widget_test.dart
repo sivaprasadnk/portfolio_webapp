@@ -201,9 +201,10 @@ void main() {
   });
 
   testWidgets(
-      'QR Code Studio renders 3 tabs, templates, customizer, history, theme toggle, and Rate App confirmation',
+      'QR Code Studio has non-scrollable Home & Drawer, no sivaprasadnk.dev on Home, separate Theme & Settings screen, Customize QR sheet, and Rate App dialog',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
+    // Use realistic compact phone viewport (360 x 720 logical pixels)
+    tester.view.physicalSize = const Size(720, 1440);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -230,15 +231,34 @@ void main() {
     expect(find.byKey(const ValueKey('tab_scan')), findsOneWidget);
     expect(find.byKey(const ValueKey('tab_history')), findsOneWidget);
     expect(find.text('Type any text above to generate QR'), findsOneWidget);
-    expect(find.text('sivaprasadnk.dev'), findsOneWidget);
 
-    // Toggle Light / Dark theme from AppBar
-    expect(storage.prefs.isDark, isTrue);
-    await tester.tap(find.byKey(const ValueKey('appbar_brightness_btn')));
-    await tester.pump();
-    expect(storage.prefs.isDark, isFalse);
+    // Home screen must NOT contain sivaprasadnk.dev navigation or inline theme controls
+    expect(find.textContaining('sivaprasadnk.dev'), findsNothing);
+    expect(find.byKey(const ValueKey('appbar_brightness_btn')), findsNothing);
+    expect(find.text('Glass'), findsNothing);
+    expect(find.text('Bento'), findsNothing);
+    expect(find.text('Cyber'), findsNothing);
 
-    // Select UPI Smart Template and populate fields
+    // Verify Home screen has no vertical page scroll view
+    final verticalHomeScrollables = tester
+        .widgetList<Scrollable>(find.byType(Scrollable))
+        .where((s) => s.axisDirection == AxisDirection.down ||
+            s.axisDirection == AxisDirection.up)
+        .toList();
+    // Only the TextField internal scrollable exists (no outer SingleChildScrollView)
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(
+      tester
+          .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .scrollDirection,
+      Axis.horizontal,
+    );
+    expect(verticalHomeScrollables.length, lessThanOrEqualTo(1));
+
+    // Select UPI Smart Template and populate fields without overflow
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('template_chip_upi')),
+    );
     await tester.tap(find.byKey(const ValueKey('template_chip_upi')));
     await tester.pump();
 
@@ -255,13 +275,10 @@ void main() {
     // Empty-state prompt disappears once QR matrix renders
     expect(find.text('Type any text above to generate QR'), findsNothing);
 
-    // Open Customize QR panel, apply center UPI badge and frame callout caption
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('toggle_customize_btn')),
-    );
+    // Open Customize QR bottom sheet, apply center UPI badge and frame caption
     await tester.tap(find.byKey(const ValueKey('toggle_customize_btn')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 300));
 
     await tester.ensureVisible(
       find.byKey(const ValueKey('center_badge_upi')),
@@ -277,22 +294,24 @@ void main() {
       'SCAN TO PAY',
     );
     await tester.pump();
+
+    // Close Customize QR bottom sheet
+    await tester.tap(find.byTooltip('Done'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
     expect(
       find.byKey(const ValueKey('qr_preview_frame_banner')),
       findsOneWidget,
     );
 
     // Star/save current QR into History & Favorites
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('save_to_history_btn')),
-    );
     await tester.tap(find.byKey(const ValueKey('save_to_history_btn')));
     await tester.pump();
     expect(storage.history, hasLength(1));
     expect(storage.history.first.isFavorite, isTrue);
 
     // Switch to History tab and verify saved item & restore flow
-    await tester.ensureVisible(find.byKey(const ValueKey('tab_history')));
     await tester.tap(find.byKey(const ValueKey('tab_history')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -300,26 +319,122 @@ void main() {
     expect(find.textContaining('₹199.00'), findsOneWidget);
     expect(find.text('Use in Generator'), findsOneWidget);
 
+    // Tapping delete on a history item shows confirmation dialog; Cancel keeps item
+    final entryId = storage.history.first.id;
+    await tester.tap(find.byKey(ValueKey('history_del_$entryId')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(
+      find.byKey(const ValueKey('delete_history_confirm_dialog')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('delete_history_cancel_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(storage.history, hasLength(1));
+    expect(find.textContaining('₹199.00'), findsOneWidget);
+
     await tester.tap(find.text('Use in Generator'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // Open Navigation Drawer, verify dynamic backgrounds, version, and Rate App confirmation
-    final scaffoldState = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    // Switch back to History and confirm deleting the item removes it
+    await tester.tap(find.byKey(const ValueKey('tab_history')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.byKey(ValueKey('history_del_$entryId')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const ValueKey('delete_history_confirm_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(storage.history, isEmpty);
+    expect(find.text('No QR History Yet'), findsOneWidget);
+
+    // Verify themed SnackBar matches active QrStudioTheme
+    final activeSnackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(
+      activeSnackBar.backgroundColor,
+      QrStudioTheme(storage.prefs).overlaySurface,
+    );
+
+    // Open Navigation Drawer and verify it is NOT scrollable and has Theme menu
+    final scaffoldState =
+        tester.firstState<ScaffoldState>(find.byType(Scaffold));
     scaffoldState.openDrawer();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('DYNAMIC BACKGROUND'), findsOneWidget);
-    expect(find.text('Aurora Orbs'), findsOneWidget);
-    expect(find.text('Cyber Grid'), findsOneWidget);
-    expect(find.text('Check for Updates'), findsOneWidget);
-    expect(find.textContaining('1.0.2+9'), findsWidgets);
-
-    // Tap Rate App -> confirmation dialog appears first
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('drawer_rate_app_tile')),
+    expect(
+      find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      ),
+      findsNothing,
     );
+    expect(
+      find.byKey(const ValueKey('drawer_theme_menu_tile')),
+      findsOneWidget,
+    );
+    expect(find.text('Theme & Settings'), findsOneWidget);
+    expect(find.text('Check for Updates'), findsOneWidget);
+    expect(find.textContaining('1.0.3+11'), findsWidgets);
+
+    // Navigate from Drawer to separate Theme & Settings screen
+    await tester.tap(find.byKey(const ValueKey('drawer_theme_menu_tile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(
+      find.byKey(const ValueKey('theme_settings_screen')),
+      findsOneWidget,
+    );
+    expect(storage.prefs.isDark, isTrue);
+
+    // Update theme mode, visual style, background style, and color mood
+    await tester.tap(find.byKey(const ValueKey('settings_mode_light')));
+    await tester.pump();
+    expect(storage.prefs.isDark, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('settings_visual_style_cyber')));
+    await tester.pump();
+    expect(storage.prefs.visualStyle, AppVisualStyle.cyber);
+
+    await tester.tap(find.byKey(const ValueKey('settings_bg_style_cyberGrid')));
+    await tester.pump();
+    expect(storage.prefs.bgStyle, DynamicBackgroundStyle.cyberGrid);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_bg_palette_emeraldMatrix')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('settings_bg_palette_emeraldMatrix')),
+    );
+    await tester.pump();
+    expect(storage.prefs.bgPalette, BackgroundPalette.emeraldMatrix);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_auto_copy_on_scan')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_auto_copy_on_scan')));
+    await tester.pump();
+    expect(storage.prefs.autoCopyOnScan, isTrue);
+
+    // Navigate back to Home screen
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.byKey(const ValueKey('theme_settings_screen')),
+      findsNothing,
+    );
+
+    // Re-open drawer and test Rate App confirmation dialog
+    scaffoldState.openDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
     await tester.tap(find.byKey(const ValueKey('drawer_rate_app_tile')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -327,6 +442,20 @@ void main() {
     expect(
       find.byKey(const ValueKey('rate_app_confirm_dialog')),
       findsOneWidget,
+    );
+    // Verify dialog surface and shape dynamically match active Cyber + Emerald Matrix theme
+    final activeTheme = QrStudioTheme(storage.prefs);
+    final rateDialog = tester.widget<AlertDialog>(
+      find.byKey(const ValueKey('rate_app_confirm_dialog')),
+    );
+    expect(rateDialog.backgroundColor, activeTheme.overlaySurface);
+    expect(
+      rateDialog.shape,
+      isA<RoundedRectangleBorder>().having(
+        (s) => s.borderRadius,
+        'borderRadius',
+        BorderRadius.circular(activeTheme.cardRadius),
+      ),
     );
     expect(launchedUris, isEmpty);
 
@@ -344,9 +473,6 @@ void main() {
     scaffoldState.openDrawer();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('drawer_rate_app_tile')),
-    );
     await tester.tap(find.byKey(const ValueKey('drawer_rate_app_tile')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

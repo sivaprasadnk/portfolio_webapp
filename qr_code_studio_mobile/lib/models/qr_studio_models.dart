@@ -338,3 +338,322 @@ class QrStudioPreferences {
     );
   }
 }
+
+class QrStudioTheme {
+  const QrStudioTheme(this.prefs);
+
+  final QrStudioPreferences prefs;
+
+  bool get isDark => prefs.isDark;
+  AppVisualStyle get visualStyle => prefs.visualStyle;
+  DynamicBackgroundStyle get bgStyle => prefs.bgStyle;
+  BackgroundPalette get bgPalette => prefs.bgPalette;
+
+  Color get scaffoldBg {
+    if (bgPalette != BackgroundPalette.themeDefault) {
+      return isDark ? bgPalette.darkBg : bgPalette.lightBg;
+    }
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark ? const Color(0xFF0B0F19) : const Color(0xFFF3F6FC);
+      case AppVisualStyle.bento:
+        return isDark ? const Color(0xFF09090B) : const Color(0xFFF7F7F5);
+      case AppVisualStyle.cyber:
+        return isDark ? const Color(0xFF050811) : const Color(0xFFEEF2F6);
+    }
+  }
+
+  Color get primaryText {
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+      case AppVisualStyle.bento:
+        return isDark ? const Color(0xFFFAFAFA) : const Color(0xFF18181B);
+      case AppVisualStyle.cyber:
+        return isDark ? const Color(0xFFE2F1FF) : const Color(0xFF0B1324);
+    }
+  }
+
+  Color get accent {
+    if (bgPalette != BackgroundPalette.themeDefault) {
+      return bgPalette.primaryGlow;
+    }
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark ? const Color(0xFF38BDF8) : const Color(0xFF4F46E5);
+      case AppVisualStyle.bento:
+        return isDark ? const Color(0xFF10B981) : const Color(0xFF18181B);
+      case AppVisualStyle.cyber:
+        return isDark ? const Color(0xFF00F0FF) : const Color(0xFF0077B6);
+    }
+  }
+
+  Color get secondaryAccent {
+    if (bgPalette != BackgroundPalette.themeDefault) {
+      return bgPalette.secondaryGlow;
+    }
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark ? const Color(0xFFA855F7) : const Color(0xFF06B6D4);
+      case AppVisualStyle.bento:
+        return isDark ? const Color(0xFFF59E0B) : const Color(0xFF6366F1);
+      case AppVisualStyle.cyber:
+        return isDark ? const Color(0xFFFF2A85) : const Color(0xFFD90429);
+    }
+  }
+
+  Color get cardSurface {
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.white.withValues(alpha: 0.82);
+      case AppVisualStyle.bento:
+        return isDark
+            ? const Color(0xFF141418).withValues(alpha: 0.88)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.92);
+      case AppVisualStyle.cyber:
+        return isDark
+            ? const Color(0xFF0B1324).withValues(alpha: 0.88)
+            : const Color(0xFFFFFFFF).withValues(alpha: 0.94);
+    }
+  }
+
+  Color get cardBorder {
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return isDark
+            ? Colors.white.withValues(alpha: 0.14)
+            : accent.withValues(alpha: 0.24);
+      case AppVisualStyle.bento:
+        return isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7);
+      case AppVisualStyle.cyber:
+        return accent.withValues(alpha: 0.45);
+    }
+  }
+
+  double get cardRadius {
+    switch (visualStyle) {
+      case AppVisualStyle.glass:
+        return 20;
+      case AppVisualStyle.bento:
+        return 24;
+      case AppVisualStyle.cyber:
+        return 8;
+    }
+  }
+
+  double get buttonRadius => visualStyle == AppVisualStyle.cyber ? 8 : 12;
+
+  double get snackBarRadius => visualStyle == AppVisualStyle.cyber ? 8 : 14;
+
+  Color get onAccent =>
+      ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+          ? Colors.white
+          : const Color(0xFF090D16);
+
+  /// Opaque surface color for elevated overlays (dialogs, sheets, snackbars)
+  /// that preserves the active mode, visual style, and background mood tint.
+  Color get overlaySurface {
+    final elevatedBase = isDark
+        ? Color.alphaBlend(
+            Colors.white.withValues(alpha: 0.065),
+            scaffoldBg,
+          )
+        : Color.alphaBlend(
+            Colors.white.withValues(alpha: 0.82),
+            scaffoldBg,
+          );
+    return Color.alphaBlend(
+      accent.withValues(alpha: isDark ? 0.055 : 0.03),
+      elevatedBase,
+    );
+  }
+
+  ThemeData toThemeData() {
+    final brightness = isDark ? Brightness.dark : Brightness.light;
+    final secondaryOnColor =
+        ThemeData.estimateBrightnessForColor(secondaryAccent) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF090D16);
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      scaffoldBackgroundColor: scaffoldBg,
+      primaryColor: primaryText,
+      fontFamily: 'Rajdhani',
+      hoverColor: Colors.transparent,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: accent,
+        onPrimary: onAccent,
+        secondary: secondaryAccent,
+        onSecondary: secondaryOnColor,
+        error: const Color(0xFFEF4444),
+        onError: Colors.white,
+        surface: overlaySurface,
+        onSurface: primaryText,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: overlaySurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: isDark ? 10 : 6,
+        shadowColor: Colors.black.withValues(alpha: isDark ? 0.5 : 0.16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(cardRadius),
+          side: BorderSide(color: cardBorder, width: 1.2),
+        ),
+        titleTextStyle: TextStyle(
+          fontFamily: 'Rajdhani',
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          color: primaryText,
+        ),
+        contentTextStyle: TextStyle(
+          fontFamily: 'Rajdhani',
+          fontSize: 14,
+          height: 1.38,
+          color: primaryText.withValues(alpha: 0.78),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: overlaySurface,
+        surfaceTintColor: Colors.transparent,
+        modalBarrierColor: Colors.black.withValues(alpha: isDark ? 0.62 : 0.38),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(cardRadius),
+          ),
+          side: BorderSide(color: cardBorder, width: 1.2),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: overlaySurface,
+        elevation: isDark ? 8 : 4,
+        actionTextColor: accent,
+        closeIconColor: primaryText.withValues(alpha: 0.7),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(snackBarRadius),
+          side: BorderSide(color: cardBorder, width: 1.15),
+        ),
+        contentTextStyle: TextStyle(
+          fontFamily: 'Rajdhani',
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+          color: primaryText,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: primaryText.withValues(alpha: 0.76),
+          textStyle: const TextStyle(
+            fontFamily: 'Rajdhani',
+            fontWeight: FontWeight.bold,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(buttonRadius),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: accent,
+          side: BorderSide(color: accent.withValues(alpha: 0.55)),
+          textStyle: const TextStyle(
+            fontFamily: 'Rajdhani',
+            fontWeight: FontWeight.bold,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(buttonRadius),
+          ),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: onAccent,
+          textStyle: const TextStyle(
+            fontFamily: 'Rajdhani',
+            fontWeight: FontWeight.bold,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(buttonRadius),
+          ),
+        ),
+      ),
+    );
+  }
+
+  SnackBar buildSnackBar(
+    String message, {
+    IconData? icon,
+    bool isDestructive = false,
+    Duration duration = const Duration(seconds: 2),
+    SnackBarAction? action,
+  }) {
+    final badgeColor = isDestructive ? const Color(0xFFEF4444) : accent;
+    final resolvedIcon = icon ??
+        (isDestructive
+            ? Icons.error_outline_rounded
+            : Icons.check_circle_outline_rounded);
+    final badgeRadius = visualStyle == AppVisualStyle.cyber ? 6.0 : 8.0;
+
+    return SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: duration,
+      backgroundColor: overlaySurface,
+      elevation: isDark ? 8 : 4,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      padding: EdgeInsets.symmetric(
+        horizontal: 13,
+        vertical: action != null ? 6 : 10,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(snackBarRadius),
+        side: BorderSide(
+          color: isDestructive
+              ? const Color(0xFFEF4444).withValues(alpha: isDark ? 0.48 : 0.36)
+              : cardBorder,
+          width: 1.15,
+        ),
+      ),
+      action: action,
+      content: Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: isDark ? 0.16 : 0.12),
+              borderRadius: BorderRadius.circular(badgeRadius),
+              border: Border.all(
+                color: badgeColor.withValues(alpha: 0.42),
+              ),
+            ),
+            child: Icon(
+              resolvedIcon,
+              size: 16,
+              color: badgeColor,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontFamily: 'Rajdhani',
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: primaryText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
