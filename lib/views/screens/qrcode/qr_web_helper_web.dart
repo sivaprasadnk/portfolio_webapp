@@ -22,6 +22,9 @@ external JSString _spnkDecodeVideoFrame(web.HTMLVideoElement video);
 @JS('spnkPickAndDecodeQrImage')
 external JSPromise<JSString> _spnkPickAndDecodeQrImage();
 
+@JS('spnkPickLogoBase64')
+external JSPromise<JSString> _spnkPickLogoBase64();
+
 QrPlatformHelper createQrPlatformHelper() => _WebQrPlatformHelper();
 
 class _WebQrPlatformHelper implements QrPlatformHelper {
@@ -130,6 +133,38 @@ window.spnkDecodeVideoFrame = function(video) {
     }
   } catch (_) {}
   return '';
+};
+
+window.spnkPickLogoBase64 = function() {
+  return new Promise(function(resolve) {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    var settled = false;
+    function finish(val) {
+      if (!settled) {
+        settled = true;
+        resolve(val || '');
+      }
+    }
+    input.onchange = function(e) {
+      var file = e.target && e.target.files && e.target.files[0];
+      if (!file) {
+        finish('');
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function(ev) {
+        var dataUrl = ev.target && ev.target.result ? String(ev.target.result) : '';
+        var idx = dataUrl.indexOf(',');
+        finish(idx >= 0 ? dataUrl.substring(idx + 1) : '');
+      };
+      reader.onerror = function() { finish(''); };
+      reader.readAsDataURL(file);
+    };
+    input.oncancel = function() { finish(''); };
+    input.click();
+  });
 };
 
 window.spnkPickAndDecodeQrImage = function() {
@@ -328,6 +363,34 @@ window.spnkPickAndDecodeQrImage = function() {
         errorMessage: e.toString(),
       );
     }
+  }
+
+  @override
+  Future<Uint8List?> pickLogoImageBytes() async {
+    _ensureJsBridgeInjected();
+    try {
+      final b64 = (await _spnkPickLogoBase64().toDart).toDart;
+      if (b64.isEmpty) return null;
+      return base64Decode(b64);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  String? loadStorageValue(String key) {
+    try {
+      return web.window.localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void saveStorageValue(String key, String value) {
+    try {
+      web.window.localStorage.setItem(key, value);
+    } catch (_) {}
   }
 
   @override

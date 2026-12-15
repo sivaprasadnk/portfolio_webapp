@@ -1,16 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:qr/qr.dart';
 import 'package:spnk/utils/extensions/context_extension.dart';
-import 'package:spnk/views/bloc/theme_switch/theme_bloc.dart';
-import 'package:spnk/views/bloc/theme_switch/theme_state.dart';
+import 'package:spnk/views/screens/qrcode/qr_dynamic_background.dart';
+import 'package:spnk/views/screens/qrcode/qr_payload_codec.dart';
+import 'package:spnk/views/screens/qrcode/qr_studio_models.dart';
+import 'package:spnk/views/screens/qrcode/qr_studio_painter.dart';
 import 'package:spnk/views/screens/qrcode/qr_web_helper.dart';
-import 'package:spnk/views/screens/qrcode/qr_xmas_background.dart';
-import 'package:spnk/views/widgets/portfolio_style_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class QrCodeScreen extends StatefulWidget {
@@ -22,62 +22,86 @@ class QrCodeScreen extends StatefulWidget {
   State<QrCodeScreen> createState() => _QrCodeScreenState();
 }
 
-enum _QrTab { generate, scan }
+enum _QrTab { generate, scan, history }
 
-enum QrModuleStyle {
-  square('Square'),
-  rounded('Rounded'),
-  dots('Dots');
-
-  const QrModuleStyle(this.label);
-  final String label;
-}
-
-enum QrEyeStyle {
-  square('Square'),
-  rounded('Rounded'),
-  circle('Circle');
-
-  const QrEyeStyle(this.label);
-  final String label;
-}
+enum _HistoryFilter { all, favorites, generated, scanned }
 
 class _QrCodeScreenState extends State<QrCodeScreen> {
+  static const String _prefsStorageKey = 'spnk_qr_studio_prefs_v1';
+  static const String _historyStorageKey = 'spnk_qr_studio_history_v1';
+
   static const List<Color> _fgColorOptions = [
-    Color(0xFF000000), // Classic Black
-    Color(0xFF0F172A), // Deep Slate
-    Color(0xFF4F46E5), // Indigo
-    Color(0xFF0284C7), // Sky Blue
-    Color(0xFF059669), // Emerald
-    Color(0xFFE11D48), // Rose
-    Color(0xFF7C3AED), // Violet
-    Color(0xFFD97706), // Amber
+    Color(0xFF000000),
+    Color(0xFF0F172A),
+    Color(0xFF4F46E5),
+    Color(0xFF0284C7),
+    Color(0xFF059669),
+    Color(0xFFE11D48),
+    Color(0xFF7C3AED),
+    Color(0xFFD97706),
   ];
 
   static const List<Color> _bgColorOptions = [
-    Color(0xFFFFFFFF), // Pure White
-    Color(0xFFF8FAFC), // Cool Alabaster
-    Color(0xFFFEFCE8), // Warm Cream
-    Color(0xFFECFDF5), // Mint Tint
-    Color(0xFFF0F9FF), // Sky Tint
-    Color(0xFFFDF2F8), // Rose Tint
+    Color(0xFFFFFFFF),
+    Color(0xFFF8FAFC),
+    Color(0xFFFEFCE8),
+    Color(0xFFECFDF5),
+    Color(0xFFF0F9FF),
+    Color(0xFFFDF2F8),
   ];
 
-  final TextEditingController _textController = TextEditingController();
   final QrPlatformHelper _platformHelper = createQrPlatformHelper();
 
+  // Preferences & History
+  QrStudioPreferences _prefs = const QrStudioPreferences();
+  List<QrHistoryEntry> _history = <QrHistoryEntry>[];
+  _HistoryFilter _historyFilter = _HistoryFilter.all;
+
+  // Navigation
   _QrTab _activeTab = _QrTab.generate;
-  String _qrData = '';
   bool _isDownloading = false;
   bool _showCustomize = false;
-  bool _xmasThemeEnabled = true;
+
+  // Smart Template state
+  QrTemplateType _template = QrTemplateType.textUrl;
+  final TextEditingController _textController = TextEditingController();
+  final TextEditingController _wifiSsidCtrl = TextEditingController();
+  final TextEditingController _wifiPassCtrl = TextEditingController();
+  String _wifiSecurity = 'WPA';
+  bool _wifiHidden = false;
+  final TextEditingController _upiIdCtrl = TextEditingController();
+  final TextEditingController _upiNameCtrl = TextEditingController();
+  final TextEditingController _upiAmountCtrl = TextEditingController();
+  final TextEditingController _upiNoteCtrl = TextEditingController();
+  final TextEditingController _vcardNameCtrl = TextEditingController();
+  final TextEditingController _vcardPhoneCtrl = TextEditingController();
+  final TextEditingController _vcardEmailCtrl = TextEditingController();
+  final TextEditingController _vcardOrgCtrl = TextEditingController();
+  final TextEditingController _waPhoneCtrl = TextEditingController();
+  final TextEditingController _waMsgCtrl = TextEditingController();
+  final TextEditingController _emailToCtrl = TextEditingController();
+  final TextEditingController _emailSubjectCtrl = TextEditingController();
+  final TextEditingController _emailBodyCtrl = TextEditingController();
+  final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _smsPhoneCtrl = TextEditingController();
+  final TextEditingController _smsMsgCtrl = TextEditingController();
+  final TextEditingController _geoLatCtrl = TextEditingController();
+  final TextEditingController _geoLngCtrl = TextEditingController();
+  final TextEditingController _geoLabelCtrl = TextEditingController();
+  final TextEditingController _frameLabelCtrl = TextEditingController();
+
+  String _qrData = '';
 
   // QR Customization state
   QrModuleStyle _moduleStyle = QrModuleStyle.square;
   QrEyeStyle _eyeStyle = QrEyeStyle.square;
+  QrGradientMode _gradientMode = QrGradientMode.none;
   Color _fgColor = _fgColorOptions.first;
+  Color _fgGradientEnd = const Color(0xFF059669);
   Color _bgColor = _bgColorOptions.first;
   int _errorCorrectLevel = QrErrorCorrectLevel.M;
+  QrCenterBadgePreset _centerBadge = QrCenterBadgePreset.none;
+  ui.Image? _customLogoImage;
 
   // Scanner state
   late final String _cameraViewType;
@@ -85,76 +109,335 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
   bool _isStartingCamera = false;
   bool _useFrontCamera = false;
   String? _cameraError;
-  String? _scannedResult;
+  ParsedQrContent? _scannedContent;
   Timer? _scanTimer;
 
   @override
   void initState() {
     super.initState();
+    _loadPersistedState();
     _cameraViewType = _platformHelper.registerCameraView();
     final tabParam = Uri.base.queryParameters['tab']?.toLowerCase();
     if (tabParam == 'scan' || tabParam == 'scanner') {
       _activeTab = _QrTab.scan;
+    } else if (tabParam == 'history') {
+      _activeTab = _QrTab.history;
     }
-    _textController.addListener(_onTextChanged);
+
+    for (final ctrl in [
+      _textController,
+      _wifiSsidCtrl,
+      _wifiPassCtrl,
+      _upiIdCtrl,
+      _upiNameCtrl,
+      _upiAmountCtrl,
+      _upiNoteCtrl,
+      _vcardNameCtrl,
+      _vcardPhoneCtrl,
+      _vcardEmailCtrl,
+      _vcardOrgCtrl,
+      _waPhoneCtrl,
+      _waMsgCtrl,
+      _emailToCtrl,
+      _emailSubjectCtrl,
+      _emailBodyCtrl,
+      _phoneCtrl,
+      _smsPhoneCtrl,
+      _smsMsgCtrl,
+      _geoLatCtrl,
+      _geoLngCtrl,
+      _geoLabelCtrl,
+    ]) {
+      ctrl.addListener(_recomputeQrData);
+    }
+    _frameLabelCtrl.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
-  void _onTextChanged() {
-    final trimmed = _textController.text.trim();
-    if (trimmed != _qrData) {
-      setState(() {
-        _qrData = trimmed;
-      });
+  void _loadPersistedState() {
+    final rawPrefs = _platformHelper.loadStorageValue(_prefsStorageKey);
+    if (rawPrefs != null && rawPrefs.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawPrefs);
+        if (decoded is Map<String, dynamic>) {
+          _prefs = QrStudioPreferences.fromJson(decoded);
+        }
+      } catch (_) {}
     }
+
+    final rawHistory = _platformHelper.loadStorageValue(_historyStorageKey);
+    if (rawHistory != null && rawHistory.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawHistory);
+        if (decoded is List) {
+          _history = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(QrHistoryEntry.fromJson)
+              .toList();
+        }
+      } catch (_) {}
+    }
+  }
+
+  void _updatePrefs(QrStudioPreferences next) {
+    setState(() => _prefs = next);
+    try {
+      _platformHelper.saveStorageValue(
+        _prefsStorageKey,
+        jsonEncode(next.toJson()),
+      );
+    } catch (_) {}
+  }
+
+  void _saveHistory(List<QrHistoryEntry> entries) {
+    setState(() => _history = entries);
+    try {
+      _platformHelper.saveStorageValue(
+        _historyStorageKey,
+        jsonEncode(entries.map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _recordHistory(
+    String data, {
+    required QrHistorySource source,
+    bool favorite = false,
+  }) {
+    if (data.trim().isEmpty) return;
+    final parsed = QrPayloadCodec.parse(data);
+    final existingIdx =
+        _history.indexWhere((e) => e.data == data && e.source == source);
+    final nextList = List<QrHistoryEntry>.from(_history);
+    if (existingIdx >= 0) {
+      final prev = nextList.removeAt(existingIdx);
+      nextList.insert(
+        0,
+        prev.copyWith(
+          createdAt: DateTime.now(),
+          isFavorite: favorite ? true : prev.isFavorite,
+        ),
+      );
+    } else {
+      nextList.insert(
+        0,
+        QrHistoryEntry(
+          id: 'qr_${DateTime.now().microsecondsSinceEpoch}',
+          data: data,
+          source: source,
+          kind: parsed.kind,
+          summary: parsed.summaryTitle,
+          createdAt: DateTime.now(),
+          isFavorite: favorite,
+        ),
+      );
+    }
+    if (nextList.length > 80) {
+      nextList.removeRange(80, nextList.length);
+    }
+    _saveHistory(nextList);
   }
 
   @override
   void dispose() {
-    _stopCameraScanner();
-    _textController.removeListener(_onTextChanged);
-    _textController.dispose();
+    _stopCameraScanner(updateState: false);
+    for (final ctrl in [
+      _textController,
+      _wifiSsidCtrl,
+      _wifiPassCtrl,
+      _upiIdCtrl,
+      _upiNameCtrl,
+      _upiAmountCtrl,
+      _upiNoteCtrl,
+      _vcardNameCtrl,
+      _vcardPhoneCtrl,
+      _vcardEmailCtrl,
+      _vcardOrgCtrl,
+      _waPhoneCtrl,
+      _waMsgCtrl,
+      _emailToCtrl,
+      _emailSubjectCtrl,
+      _emailBodyCtrl,
+      _phoneCtrl,
+      _smsPhoneCtrl,
+      _smsMsgCtrl,
+      _geoLatCtrl,
+      _geoLngCtrl,
+      _geoLabelCtrl,
+      _frameLabelCtrl,
+    ]) {
+      ctrl.dispose();
+    }
     super.dispose();
   }
 
-  void _switchTab(_QrTab tab) {
-    if (_activeTab == tab) return;
-    if (tab == _QrTab.generate) {
-      _stopCameraScanner();
+  void _recomputeQrData() {
+    final next = _buildPayloadForTemplate();
+    if (next != _qrData) {
+      setState(() => _qrData = next);
     }
-    setState(() {
-      _activeTab = tab;
-    });
   }
 
-  void _resetCustomization() {
-    setState(() {
-      _moduleStyle = QrModuleStyle.square;
-      _eyeStyle = QrEyeStyle.square;
-      _fgColor = _fgColorOptions.first;
-      _bgColor = _bgColorOptions.first;
-      _errorCorrectLevel = QrErrorCorrectLevel.M;
-    });
+  String _buildPayloadForTemplate() {
+    switch (_template) {
+      case QrTemplateType.textUrl:
+        return _textController.text.trim();
+      case QrTemplateType.wifi:
+        return QrPayloadCodec.buildWifiPayload(
+          ssid: _wifiSsidCtrl.text,
+          password: _wifiPassCtrl.text,
+          security: _wifiSecurity,
+          hidden: _wifiHidden,
+        );
+      case QrTemplateType.upi:
+        return QrPayloadCodec.buildUpiPayload(
+          upiId: _upiIdCtrl.text,
+          payeeName: _upiNameCtrl.text,
+          amount: _upiAmountCtrl.text,
+          note: _upiNoteCtrl.text,
+        );
+      case QrTemplateType.vcard:
+        return QrPayloadCodec.buildVCardPayload(
+          fullName: _vcardNameCtrl.text,
+          phone: _vcardPhoneCtrl.text,
+          email: _vcardEmailCtrl.text,
+          organization: _vcardOrgCtrl.text,
+        );
+      case QrTemplateType.whatsapp:
+        return QrPayloadCodec.buildWhatsAppPayload(
+          phone: _waPhoneCtrl.text,
+          message: _waMsgCtrl.text,
+        );
+      case QrTemplateType.email:
+        return QrPayloadCodec.buildEmailPayload(
+          email: _emailToCtrl.text,
+          subject: _emailSubjectCtrl.text,
+          body: _emailBodyCtrl.text,
+        );
+      case QrTemplateType.phone:
+        return QrPayloadCodec.buildPhonePayload(_phoneCtrl.text);
+      case QrTemplateType.sms:
+        return QrPayloadCodec.buildSmsPayload(
+          phone: _smsPhoneCtrl.text,
+          message: _smsMsgCtrl.text,
+        );
+      case QrTemplateType.location:
+        return QrPayloadCodec.buildLocationPayload(
+          latitude: _geoLatCtrl.text,
+          longitude: _geoLngCtrl.text,
+          label: _geoLabelCtrl.text,
+        );
+    }
   }
 
-  Future<void> _startCameraScanner() async {
+  QrImage? _buildQrImage(String data) {
+    if (data.isEmpty) return null;
+    try {
+      final effectiveLevel = _centerBadge != QrCenterBadgePreset.none &&
+              (_errorCorrectLevel == QrErrorCorrectLevel.L ||
+                  _errorCorrectLevel == QrErrorCorrectLevel.M)
+          ? QrErrorCorrectLevel.H
+          : _errorCorrectLevel;
+      final qrCode = QrCode.fromData(
+        data: data,
+        errorCorrectLevel: effectiveLevel,
+      );
+      return QrImage(qrCode);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _downloadQrPng(QrStudioTheme theme) async {
+    if (_qrData.isEmpty || _isDownloading) return;
+    final qrImage = _buildQrImage(_qrData);
+    if (qrImage == null) {
+      _showSnackBar(
+        theme,
+        'Text is too long for a QR code. Please shorten it.',
+        isDestructive: true,
+      );
+      return;
+    }
+
+    setState(() => _isDownloading = true);
+    try {
+      final bytes = await renderQrStudioPngBytes(
+        data: _qrData,
+        errorCorrectLevel: _errorCorrectLevel,
+        foregroundColor: _fgColor,
+        backgroundColor: _bgColor,
+        gradientEndColor: _fgGradientEnd,
+        gradientMode: _gradientMode,
+        moduleStyle: _moduleStyle,
+        eyeStyle: _eyeStyle,
+        centerBadge: _centerBadge,
+        customLogoImage: _customLogoImage,
+        frameLabel: _frameLabelCtrl.text.trim(),
+      );
+      if (bytes == null) {
+        _showSnackBar(theme, 'Failed to render QR PNG.', isDestructive: true);
+        return;
+      }
+      final fileName = 'qr_studio_${DateTime.now().millisecondsSinceEpoch}.png';
+      final ok = await _platformHelper.downloadPngBytes(bytes, fileName);
+      if (!mounted) return;
+      if (ok) {
+        _recordHistory(_qrData, source: QrHistorySource.generated);
+        _showSnackBar(theme, 'QR code downloaded ($fileName)');
+      } else {
+        _showSnackBar(
+          theme,
+          'PNG download is available in the web browser.',
+          isDestructive: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloading = false);
+    }
+  }
+
+  Future<void> _pickCustomLogo(QrStudioTheme theme) async {
+    final bytes = await _platformHelper.pickLogoImageBytes();
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      final codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: 256,
+        targetHeight: 256,
+      );
+      final frame = await codec.getNextFrame();
+      if (!mounted) return;
+      setState(() {
+        _customLogoImage = frame.image;
+        _centerBadge = QrCenterBadgePreset.customImage;
+      });
+    } catch (_) {
+      _showSnackBar(theme, 'Could not decode selected image.',
+          isDestructive: true);
+    }
+  }
+
+  Future<void> _startCameraScanner(QrStudioTheme theme) async {
     if (_isStartingCamera) return;
     setState(() {
       _isStartingCamera = true;
       _cameraError = null;
     });
 
-    final error = await _platformHelper.startCamera(
+    final err = await _platformHelper.startCamera(
       viewType: _cameraViewType,
       useFrontCamera: _useFrontCamera,
     );
 
     if (!mounted) return;
 
-    if (error != null) {
+    if (err != null) {
       setState(() {
         _isStartingCamera = false;
         _isCameraRunning = false;
-        _cameraError = error;
+        _cameraError = err;
       });
       return;
     }
@@ -162,24 +445,24 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
     setState(() {
       _isStartingCamera = false;
       _isCameraRunning = true;
-      _cameraError = null;
     });
 
     _scanTimer?.cancel();
-    _scanTimer = Timer.periodic(const Duration(milliseconds: 220), (_) {
+    _scanTimer = Timer.periodic(const Duration(milliseconds: 350), (_) {
       if (!_isCameraRunning || !mounted) return;
       final decoded = _platformHelper.decodeCurrentVideoFrame(_cameraViewType);
       if (decoded != null && decoded.isNotEmpty) {
-        _onQrDetected(decoded);
+        _onCodeScanned(decoded, theme);
+        _stopCameraScanner();
       }
     });
   }
 
-  void _stopCameraScanner() {
+  void _stopCameraScanner({bool updateState = true}) {
     _scanTimer?.cancel();
     _scanTimer = null;
     _platformHelper.stopCamera(_cameraViewType);
-    if (mounted && (_isCameraRunning || _isStartingCamera)) {
+    if (updateState && mounted) {
       setState(() {
         _isCameraRunning = false;
         _isStartingCamera = false;
@@ -187,521 +470,783 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
     }
   }
 
-  Future<void> _toggleCameraFacing() async {
-    setState(() {
-      _useFrontCamera = !_useFrontCamera;
-    });
-    if (_isCameraRunning) {
-      await _startCameraScanner();
-    }
-  }
-
-  void _onQrDetected(String value) {
-    _stopCameraScanner();
-    setState(() {
-      _scannedResult = value;
-      _cameraError = null;
-    });
-    _showSnack('QR code scanned successfully');
-  }
-
-  Future<void> _scanFromImageFile() async {
+  Future<void> _pickImageToScan(QrStudioTheme theme) async {
     final outcome = await _platformHelper.pickAndDecodeImage();
     if (!mounted) return;
-
     switch (outcome.status) {
       case QrImageScanStatus.found:
-        if (outcome.data != null && outcome.data!.isNotEmpty) {
-          _onQrDetected(outcome.data!);
-        }
-        break;
+        _onCodeScanned(outcome.data ?? '', theme);
       case QrImageScanStatus.notFound:
-        _showSnack('No QR code detected in the selected image.');
-        break;
-      case QrImageScanStatus.error:
-        _showSnack(outcome.errorMessage ?? 'Could not scan image.');
-        break;
+        _showSnackBar(
+          theme,
+          'No QR code detected in the selected image.',
+          isDestructive: true,
+        );
       case QrImageScanStatus.cancelled:
         break;
+      case QrImageScanStatus.error:
+        _showSnackBar(
+          theme,
+          outcome.errorMessage ?? 'Failed to read image.',
+          isDestructive: true,
+        );
     }
   }
 
-  Future<Uint8List?> _renderQrPngBytes(String data, {int size = 1024}) async {
-    if (data.isEmpty) return null;
-    final qrCode = QrCode.fromData(
-      data: data,
-      errorCorrectLevel: _errorCorrectLevel,
-    );
-    final qrImage = QrImage(qrCode);
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(
-      recorder,
-      Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
-    );
-
-    final painter = _QrMatrixPainter(
-      qrImage: qrImage,
-      foregroundColor: _fgColor,
-      backgroundColor: _bgColor,
-      moduleStyle: _moduleStyle,
-      eyeStyle: _eyeStyle,
-      quietZoneModules: 4,
-    );
-    painter.paint(canvas, Size(size.toDouble(), size.toDouble()));
-
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(size, size);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    return byteData?.buffer.asUint8List();
-  }
-
-  Future<void> _downloadQrCode() async {
-    if (_qrData.isEmpty || _isDownloading) return;
-    setState(() {
-      _isDownloading = true;
-    });
-
-    try {
-      final pngBytes = await _renderQrPngBytes(_qrData);
-      if (pngBytes == null) {
-        _showSnack('Failed to render QR image.');
-        return;
-      }
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final success = await _platformHelper.downloadPngBytes(
-        pngBytes,
-        'qrcode_$timestamp.png',
-      );
-      if (!mounted) return;
-      if (success) {
-        _showSnack('QR code downloaded as PNG');
-      } else {
-        _showSnack('Download is supported in web browser.');
-      }
-    } catch (e) {
-      if (mounted) {
-        _showSnack('Could not download QR code.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isDownloading = false;
-        });
-      }
+  void _onCodeScanned(String raw, QrStudioTheme theme) {
+    final parsed = QrPayloadCodec.parse(raw);
+    setState(() => _scannedContent = parsed);
+    _recordHistory(raw, source: QrHistorySource.scanned);
+    if (_prefs.autoCopyOnScan) {
+      Clipboard.setData(ClipboardData(text: raw));
+      _showSnackBar(theme, 'Scanned & copied to clipboard');
     }
   }
 
-  void _showSnack(String message) {
+  void _showSnackBar(
+    QrStudioTheme theme,
+    String message, {
+    bool isDestructive = false,
+  }) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
+        theme.buildSnackBar(message, isDestructive: isDestructive),
       );
   }
 
-  bool _isValidHttpUrl(String text) {
-    final uri = Uri.tryParse(text.trim());
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty;
+  Future<void> _copyText(
+    QrStudioTheme theme,
+    String text, {
+    String label = 'Copied to clipboard',
+  }) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    _showSnackBar(theme, label);
+  }
+
+  Future<void> _launchActionUrl(QrStudioTheme theme, String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      _showSnackBar(theme, 'Could not open link.', isDestructive: true);
+    }
+  }
+
+  void _openThemeSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final theme = QrStudioTheme(_prefs);
+            final isDark = theme.isDark;
+            final accent = theme.accent;
+            final primaryText = theme.primaryText;
+
+            void applyPrefs(QrStudioPreferences next) {
+              _updatePrefs(next);
+              setModalState(() {});
+            }
+
+            return Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+              ),
+              decoration: BoxDecoration(
+                color: theme.overlaySurface,
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(theme.cardRadius),
+                ),
+                border: Border.all(color: theme.cardBorder, width: 1.2),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: primaryText.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Icon(Icons.palette_rounded, color: accent, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Theme & Settings',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: primaryText,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              applyPrefs(const QrStudioPreferences()),
+                          icon: Icon(
+                            Icons.restart_alt_rounded,
+                            size: 16,
+                            color: accent,
+                          ),
+                          label: Text(
+                            'Reset',
+                            style: TextStyle(color: accent, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'APPEARANCE MODE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                        color: primaryText.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ChoicePill(
+                            label: 'Dark Studio',
+                            icon: Icons.dark_mode_rounded,
+                            selected: isDark,
+                            accent: accent,
+                            primaryText: primaryText,
+                            borderColor: theme.cardBorder,
+                            onTap: () =>
+                                applyPrefs(_prefs.copyWith(isDark: true)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _ChoicePill(
+                            label: 'Clean Light',
+                            icon: Icons.light_mode_rounded,
+                            selected: !isDark,
+                            accent: accent,
+                            primaryText: primaryText,
+                            borderColor: theme.cardBorder,
+                            onTap: () =>
+                                applyPrefs(_prefs.copyWith(isDark: false)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'UI VISUAL STYLE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                        color: primaryText.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: AppVisualStyle.values.map((style) {
+                        final selected = _prefs.visualStyle == style;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              right: style != AppVisualStyle.values.last ? 8 : 0,
+                            ),
+                            child: _ChoicePill(
+                              label: style.label,
+                              icon: style.icon,
+                              selected: selected,
+                              accent: accent,
+                              primaryText: primaryText,
+                              borderColor: theme.cardBorder,
+                              onTap: () => applyPrefs(
+                                _prefs.copyWith(visualStyle: style),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'DYNAMIC BACKGROUND',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                        color: primaryText.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: DynamicBackgroundStyle.values.map((bg) {
+                        final selected = _prefs.bgStyle == bg;
+                        return InkWell(
+                          key: ValueKey('web_bg_style_${bg.name}'),
+                          onTap: () =>
+                              applyPrefs(_prefs.copyWith(bgStyle: bg)),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? accent.withValues(alpha: 0.18)
+                                  : primaryText.withValues(alpha: 0.04),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected ? accent : theme.cardBorder,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  bg.icon,
+                                  size: 15,
+                                  color: selected
+                                      ? accent
+                                      : primaryText.withValues(alpha: 0.65),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  bg.label,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: selected
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: primaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'BACKGROUND COLOR MOOD',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                        color: primaryText.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: BackgroundPalette.values.map((palette) {
+                        final selected = _prefs.bgPalette == palette;
+                        return InkWell(
+                          key: ValueKey('web_bg_palette_${palette.name}'),
+                          onTap: () =>
+                              applyPrefs(_prefs.copyWith(bgPalette: palette)),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? palette.primaryGlow.withValues(alpha: 0.18)
+                                  : primaryText.withValues(alpha: 0.04),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: selected
+                                    ? palette.primaryGlow
+                                    : theme.cardBorder,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        palette.primaryGlow,
+                                        palette.secondaryGlow,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  palette.label,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: selected
+                                        ? FontWeight.bold
+                                        : FontWeight.w600,
+                                    color: primaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _prefs.autoCopyOnScan,
+                      activeThumbColor: accent,
+                      title: Text(
+                        'Auto-Copy Scanned Code',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: primaryText,
+                        ),
+                      ),
+                      onChanged: (val) =>
+                          applyPrefs(_prefs.copyWith(autoCopyOnScan: val)),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isMobile = context.isMobileDevice;
+    final studioTheme = QrStudioTheme(_prefs);
+    final accent = studioTheme.accent;
+    final primaryText = studioTheme.primaryText;
 
-    return BlocBuilder<ThemeBloc, ThemeState>(
-      builder: (context, themeState) {
-        final accent = _xmasThemeEnabled
-            ? QrXmasSnowBackground.festiveAccent
-            : themeState.accentColor;
-
-        final scaffold = Theme(
-          data: Theme.of(context).copyWith(
-            hoverColor: Colors.transparent,
-            splashColor: Colors.transparent,
-            highlightColor: Colors.transparent,
-          ),
-          child: Scaffold(
+    return DynamicAppBackground(
+      bgStyle: _prefs.bgStyle,
+      isDark: studioTheme.isDark,
+      scaffoldBg: studioTheme.scaffoldBg,
+      accent: accent,
+      secondaryAccent: studioTheme.secondaryAccent,
+      child: Theme(
+        data: studioTheme.toThemeData(),
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
             backgroundColor: Colors.transparent,
-            appBar: AppBar(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              centerTitle: true,
-              automaticallyImplyLeading: false,
-              title: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.qr_code_2_rounded,
-                    size: 22,
-                    color: _xmasThemeEnabled ? accent : context.primaryColor,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'QR Code Studio',
-                    style: context.displaySmall.copyWith(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                IconButton(
-                  key: const ValueKey('qr_web_xmas_theme_toggle'),
-                  tooltip: _xmasThemeEnabled
-                      ? 'Xmas Snow Theme (On)'
-                      : 'Enable Xmas Snow Theme',
-                  onPressed: () {
-                    setState(() {
-                      _xmasThemeEnabled = !_xmasThemeEnabled;
-                    });
-                  },
-                  icon: Icon(
-                    Icons.ac_unit_rounded,
-                    size: 20,
-                    color: _xmasThemeEnabled
-                        ? accent
-                        : context.primaryColor.withValues(alpha: 0.65),
+            elevation: 0,
+            centerTitle: true,
+            automaticallyImplyLeading: false,
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.qr_code_2_rounded, size: 22, color: accent),
+                const SizedBox(width: 8),
+                Text(
+                  'QR Code Studio',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: primaryText,
                   ),
                 ),
-                const SizedBox(width: 4),
               ],
             ),
-            body: Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 16 : 24,
-                  vertical: isMobile ? 16 : 28,
+            actions: [
+              IconButton(
+                key: const ValueKey('qr_web_brightness_btn'),
+                tooltip:
+                    studioTheme.isDark ? 'Switch to Light' : 'Switch to Dark',
+                onPressed: () =>
+                    _updatePrefs(_prefs.copyWith(isDark: !studioTheme.isDark)),
+                icon: Icon(
+                  studioTheme.isDark
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                  size: 20,
+                  color: primaryText.withValues(alpha: 0.8),
                 ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.all(isMobile ? 20 : 28),
-                    decoration: BoxDecoration(
-                      color: themeState.cardSurfaceColor,
-                      borderRadius:
-                          BorderRadius.circular(themeState.cardRadius),
-                      border: Border.all(
-                        color: _xmasThemeEnabled
-                            ? accent.withValues(alpha: 0.35)
-                            : themeState.cardBorderColor,
-                        width: 1.1,
-                      ),
+              ),
+              IconButton(
+                key: const ValueKey('qr_web_theme_settings_btn'),
+                tooltip: 'Theme & Settings',
+                onPressed: _openThemeSettingsSheet,
+                icon: Icon(
+                  Icons.palette_rounded,
+                  size: 20,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
+          body: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 14 : 24,
+                vertical: isMobile ? 12 : 24,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(isMobile ? 16 : 24),
+                  decoration: BoxDecoration(
+                    color: studioTheme.cardSurface,
+                    borderRadius:
+                        BorderRadius.circular(studioTheme.cardRadius),
+                    border: Border.all(
+                      color: studioTheme.cardBorder,
+                      width: 1.15,
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _buildTabSelector(themeState, accent),
-                        const SizedBox(height: 24),
-                        if (_activeTab == _QrTab.generate)
-                          _buildGeneratorSection(themeState, accent)
-                        else
-                          _buildScannerSection(themeState, accent),
-                      ],
-                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildTabSelector(studioTheme),
+                      const SizedBox(height: 20),
+                      if (_activeTab == _QrTab.generate)
+                        _buildGeneratorSection(studioTheme)
+                      else if (_activeTab == _QrTab.scan)
+                        _buildScannerSection(studioTheme)
+                      else
+                        _buildHistorySection(studioTheme),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        );
-
-        if (_xmasThemeEnabled) {
-          return QrXmasSnowBackground(
-            isDark: themeState.isDark,
-            child: scaffold,
-          );
-        }
-        return PortfolioStyleBackground(child: scaffold);
-      },
+        ),
+      ),
     );
   }
 
-  Widget _buildTabSelector(ThemeState themeState, Color accent) {
+  Widget _buildTabSelector(QrStudioTheme theme) {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: context.primaryColor
-            .withValues(alpha: themeState.isDark ? 0.06 : 0.05),
+        color: theme.primaryText.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: themeState.cardBorderColor,
-        ),
+        border: Border.all(color: theme.cardBorder),
       ),
       child: Row(
         children: [
-          Expanded(
-            child: _TabPillButton(
-              label: 'Generator',
-              icon: Icons.qr_code_rounded,
-              selected: _activeTab == _QrTab.generate,
-              accent: accent,
-              isDark: themeState.isDark,
-              onTap: () => _switchTab(_QrTab.generate),
-            ),
+          _buildTabButton(
+            theme,
+            tab: _QrTab.generate,
+            icon: Icons.qr_code_rounded,
+            label: 'Generator',
           ),
           const SizedBox(width: 6),
-          Expanded(
-            child: _TabPillButton(
-              label: 'Scanner',
-              icon: Icons.qr_code_scanner_rounded,
-              selected: _activeTab == _QrTab.scan,
-              accent: accent,
-              isDark: themeState.isDark,
-              onTap: () => _switchTab(_QrTab.scan),
-            ),
+          _buildTabButton(
+            theme,
+            tab: _QrTab.scan,
+            icon: Icons.qr_code_scanner_rounded,
+            label: 'Scanner',
+          ),
+          const SizedBox(width: 6),
+          _buildTabButton(
+            theme,
+            tab: _QrTab.history,
+            icon: Icons.history_rounded,
+            label: _history.isEmpty ? 'History' : 'History (${_history.length})',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildGeneratorSection(ThemeState themeState, Color accent) {
-    QrImage? qrImage;
-    String? qrGenerationError;
-    if (_qrData.isNotEmpty) {
-      try {
-        final code = QrCode.fromData(
-          data: _qrData,
-          errorCorrectLevel: _errorCorrectLevel,
-        );
-        qrImage = QrImage(code);
-      } catch (_) {
-        qrGenerationError = 'Text is too long to encode into a QR code.';
-      }
-    }
+  Widget _buildTabButton(
+    QrStudioTheme theme, {
+    required _QrTab tab,
+    required IconData icon,
+    required String label,
+  }) {
+    final isSelected = _activeTab == tab;
+    return Expanded(
+      child: InkWell(
+        key: ValueKey('qr_web_tab_${tab.name}'),
+        onTap: () {
+          if (_activeTab == tab) return;
+          if (_activeTab == _QrTab.scan && _isCameraRunning) {
+            _stopCameraScanner();
+          }
+          setState(() => _activeTab = tab);
+        },
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? theme.accent.withValues(alpha: theme.isDark ? 0.2 : 0.14)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isSelected ? theme.accent : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: isSelected
+                    ? theme.accent
+                    : theme.primaryText.withValues(alpha: 0.65),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                    color: isSelected
+                        ? (theme.isDark ? Colors.white : theme.accent)
+                        : theme.primaryText.withValues(alpha: 0.72),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGeneratorSection(QrStudioTheme theme) {
+    final qrImage = _buildQrImage(_qrData);
+    final frameText = _frameLabelCtrl.text.trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Text or URL',
-          style: context.bodySmall.copyWith(
-            fontSize: 14,
-            color: context.primaryColor.withValues(alpha: 0.75),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _textController,
-          minLines: 1,
-          maxLines: 3,
-          textAlignVertical: TextAlignVertical.center,
-          style: context.bodyMedium.copyWith(fontSize: 16),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: 'Enter text or paste a URL...',
-            hintStyle: context.bodySmall.copyWith(
-              fontSize: 15,
-              color: context.primaryColor.withValues(alpha: 0.4),
-            ),
-            filled: true,
-            hoverColor: Colors.transparent,
-            fillColor: context.primaryColor
-                .withValues(alpha: themeState.isDark ? 0.05 : 0.04),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 12,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: themeState.cardBorderColor),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: themeState.cardBorderColor),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: accent, width: 1.4),
-            ),
-            suffixIcon: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Paste',
-                  icon: Icon(
-                    Icons.content_paste_rounded,
-                    size: 18,
-                    color: context.primaryColor.withValues(alpha: 0.65),
-                  ),
-                  onPressed: () async {
-                    final data = await Clipboard.getData('text/plain');
-                    if (data?.text != null && data!.text!.isNotEmpty) {
-                      _textController.text = data.text!;
-                    }
-                  },
+        // Smart Template Chips
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: QrTemplateType.values.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final tpl = QrTemplateType.values[index];
+              final selected = _template == tpl;
+              return ChoiceChip(
+                key: ValueKey('web_template_${tpl.name}'),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() {
+                    _template = tpl;
+                    _recomputeQrData();
+                  });
+                },
+                avatar: Icon(
+                  tpl.icon,
+                  size: 15,
+                  color: selected
+                      ? theme.onAccent
+                      : theme.primaryText.withValues(alpha: 0.7),
                 ),
-                if (_qrData.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Clear',
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: context.primaryColor.withValues(alpha: 0.65),
-                    ),
-                    onPressed: () => _textController.clear(),
-                  ),
-              ],
-            ),
+                label: Text(tpl.label),
+                selectedColor: theme.accent,
+                backgroundColor: theme.primaryText.withValues(alpha: 0.05),
+                side: BorderSide(
+                  color: selected ? theme.accent : theme.cardBorder,
+                ),
+                labelStyle: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? theme.onAccent : theme.primaryText,
+                ),
+              );
+            },
           ),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
+
+        // Template Inputs
+        _buildTemplateFields(theme),
+        const SizedBox(height: 18),
+
+        // QR Code Preview Box
         Center(
           child: Container(
-            width: 240,
-            height: 240,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: qrImage != null ? _bgColor : Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: themeState.cardBorderColor,
-              ),
+              color: _bgColor,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: theme.cardBorder),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
-            child: qrImage != null
-                ? CustomPaint(
-                    size: const Size(212, 212),
-                    painter: _QrMatrixPainter(
-                      qrImage: qrImage,
-                      foregroundColor: _fgColor,
-                      backgroundColor: _bgColor,
-                      moduleStyle: _moduleStyle,
-                      eyeStyle: _eyeStyle,
-                      quietZoneModules: 2,
-                    ),
-                  )
-                : Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        qrGenerationError ??
-                            'Type any text above to generate QR',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: Color(0xFF64748B),
-                          fontWeight: FontWeight.w500,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 210,
+                  height: 210,
+                  child: qrImage == null
+                      ? Center(
+                          child: Text(
+                            _qrData.isEmpty
+                                ? 'Fill in fields above to generate QR'
+                                : 'Payload too long for QR',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF64748B),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      : CustomPaint(
+                          painter: QrStudioMatrixPainter(
+                            qrImage: qrImage,
+                            foregroundColor: _fgColor,
+                            backgroundColor: _bgColor,
+                            gradientEndColor: _fgGradientEnd,
+                            gradientMode: _gradientMode,
+                            moduleStyle: _moduleStyle,
+                            eyeStyle: _eyeStyle,
+                            centerBadge: _centerBadge,
+                            customLogoImage: _customLogoImage,
+                          ),
                         ),
+                ),
+                if (frameText.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _fgColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      frameText,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.8,
+                        color: _bgColor,
                       ),
                     ),
                   ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: TextButton.icon(
-            onPressed: () => setState(() => _showCustomize = !_showCustomize),
-            style: TextButton.styleFrom(
-              foregroundColor: accent,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            icon: Icon(
-              _showCustomize ? Icons.tune_rounded : Icons.palette_outlined,
-              size: 17,
-            ),
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _showCustomize ? 'Hide Customization' : 'Customize QR',
-                  style: context.bodySmall.copyWith(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  _showCustomize
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: accent,
-                ),
+                ],
               ],
             ),
           ),
         ),
+        const SizedBox(height: 14),
+
+        // Customize toggle
+        Center(
+          child: TextButton.icon(
+            onPressed: () => setState(() => _showCustomize = !_showCustomize),
+            icon: Icon(
+              _showCustomize ? Icons.tune_rounded : Icons.palette_outlined,
+              size: 16,
+              color: theme.accent,
+            ),
+            label: Text(
+              _showCustomize ? 'Hide Customize' : 'Customize QR',
+              style: TextStyle(
+                color: theme.accent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+
         if (_showCustomize) ...[
-          const SizedBox(height: 8),
-          _buildCustomizationPanel(themeState, accent),
+          const SizedBox(height: 10),
+          _buildCustomizationPanel(theme),
         ],
+
         const SizedBox(height: 16),
+
+        // Action Buttons
         Row(
           children: [
             Expanded(
-              child: ElevatedButton.icon(
-                onPressed:
-                    (qrImage != null && !_isDownloading) ? _downloadQrCode : null,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor:
-                      themeState.isDark ? const Color(0xFF090D16) : Colors.white,
-                  disabledBackgroundColor: accent.withValues(alpha: 0.25),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  elevation: 0,
-                ),
+              child: FilledButton.icon(
+                onPressed: qrImage == null || _isDownloading
+                    ? null
+                    : () => _downloadQrPng(theme),
                 icon: _isDownloading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.onAccent,
+                        ),
                       )
-                    : const Icon(Icons.download_rounded, size: 20),
-                label: Text(
-                  _isDownloading ? 'Downloading...' : 'Download QR (PNG)',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                    : const Icon(Icons.download_rounded, size: 18),
+                label: Text(_isDownloading ? 'Exporting...' : 'Download PNG'),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             IconButton.outlined(
-              tooltip: 'Copy text',
-              onPressed: _qrData.isNotEmpty
-                  ? () {
-                      Clipboard.setData(ClipboardData(text: _qrData));
-                      _showSnack('Text copied to clipboard');
-                    }
-                  : null,
-              style: IconButton.styleFrom(
-                padding: const EdgeInsets.all(12),
-                side: BorderSide(color: themeState.cardBorderColor),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: Icon(
-                Icons.copy_rounded,
-                size: 19,
-                color: context.primaryColor,
-              ),
+              tooltip: 'Save to History',
+              onPressed: qrImage == null
+                  ? null
+                  : () {
+                      _recordHistory(
+                        _qrData,
+                        source: QrHistorySource.generated,
+                        favorite: true,
+                      );
+                      _showSnackBar(theme, 'Saved to History & Favorites');
+                    },
+              icon: Icon(Icons.star_outline_rounded, color: theme.accent),
+            ),
+            const SizedBox(width: 4),
+            IconButton.outlined(
+              tooltip: 'Copy Payload',
+              onPressed: _qrData.isEmpty
+                  ? null
+                  : () => _copyText(theme, _qrData, label: 'Payload copied'),
+              icon: Icon(Icons.copy_rounded, color: theme.accent, size: 19),
             ),
           ],
         ),
@@ -709,170 +1254,430 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
     );
   }
 
-  Widget _buildCustomizationPanel(ThemeState themeState, Color accent) {
+  Widget _buildTemplateFields(QrStudioTheme theme) {
+    switch (_template) {
+      case QrTemplateType.textUrl:
+        return _styledField(
+          theme,
+          controller: _textController,
+          label: 'Text or URL',
+          hint: 'Enter text or paste a URL...',
+          maxLines: 2,
+          suffix: IconButton(
+            tooltip: 'Paste',
+            icon: Icon(Icons.content_paste_rounded,
+                size: 18, color: theme.accent),
+            onPressed: () async {
+              final data = await Clipboard.getData(Clipboard.kTextPlain);
+              if (data?.text != null) {
+                _textController.text = data!.text!;
+              }
+            },
+          ),
+        );
+      case QrTemplateType.wifi:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _wifiSsidCtrl,
+                label: 'Wi-Fi Network (SSID)',
+                hint: 'MyHomeWiFi'),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _wifiPassCtrl,
+                label: 'Password',
+                hint: 'Leave blank if Open'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final sec in const ['WPA', 'WEP', 'nopass'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(sec == 'nopass' ? 'Open' : sec),
+                      selected: _wifiSecurity == sec,
+                      onSelected: (_) {
+                        setState(() {
+                          _wifiSecurity = sec;
+                          _recomputeQrData();
+                        });
+                      },
+                    ),
+                  ),
+                const Spacer(),
+                FilterChip(
+                  label: const Text('Hidden'),
+                  selected: _wifiHidden,
+                  onSelected: (v) {
+                    setState(() {
+                      _wifiHidden = v;
+                      _recomputeQrData();
+                    });
+                  },
+                ),
+              ],
+            ),
+          ],
+        );
+      case QrTemplateType.upi:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _upiIdCtrl,
+                label: 'UPI ID',
+                hint: 'name@bank'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _upiNameCtrl,
+                      label: 'Payee Name',
+                      hint: 'Studio'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _upiAmountCtrl,
+                      label: 'Amount (₹)',
+                      hint: '199'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _upiNoteCtrl,
+                label: 'Note (Optional)',
+                hint: 'Payment for...'),
+          ],
+        );
+      case QrTemplateType.vcard:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _vcardNameCtrl,
+                label: 'Full Name',
+                hint: 'Siva Prasad'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _vcardPhoneCtrl,
+                      label: 'Phone',
+                      hint: '+91 98765...'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _vcardEmailCtrl,
+                      label: 'Email',
+                      hint: 'hi@domain.com'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _vcardOrgCtrl,
+                label: 'Organization (Optional)',
+                hint: 'Company'),
+          ],
+        );
+      case QrTemplateType.whatsapp:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _waPhoneCtrl,
+                label: 'WhatsApp Number (with country code)',
+                hint: '+919876543210'),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _waMsgCtrl,
+                label: 'Pre-filled Message',
+                hint: 'Hello!'),
+          ],
+        );
+      case QrTemplateType.email:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _emailToCtrl,
+                label: 'Recipient Email',
+                hint: 'hello@example.com'),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _emailSubjectCtrl,
+                label: 'Subject',
+                hint: 'Inquiry'),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _emailBodyCtrl, label: 'Body', hint: 'Message...'),
+          ],
+        );
+      case QrTemplateType.phone:
+        return _styledField(theme,
+            controller: _phoneCtrl,
+            label: 'Phone Number',
+            hint: '+91 98765 43210');
+      case QrTemplateType.sms:
+        return Column(
+          children: [
+            _styledField(theme,
+                controller: _smsPhoneCtrl,
+                label: 'Phone Number',
+                hint: '+91 98765 43210'),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _smsMsgCtrl, label: 'Message', hint: 'Text...'),
+          ],
+        );
+      case QrTemplateType.location:
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _geoLatCtrl,
+                      label: 'Latitude',
+                      hint: '12.9716'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _styledField(theme,
+                      controller: _geoLngCtrl,
+                      label: 'Longitude',
+                      hint: '77.5946'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _styledField(theme,
+                controller: _geoLabelCtrl,
+                label: 'Place Label (Optional)',
+                hint: 'Bengaluru'),
+          ],
+        );
+    }
+  }
+
+  Widget _styledField(
+    QrStudioTheme theme, {
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    int maxLines = 1,
+    Widget? suffix,
+  }) {
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      style: TextStyle(color: theme.primaryText, fontSize: 14),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: TextStyle(
+          color: theme.primaryText.withValues(alpha: 0.72),
+          fontSize: 13,
+        ),
+        hintStyle: TextStyle(
+          color: theme.primaryText.withValues(alpha: 0.35),
+          fontSize: 13,
+        ),
+        suffixIcon: suffix,
+        filled: true,
+        fillColor: theme.primaryText.withValues(alpha: 0.04),
+        isDense: true,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: theme.cardBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: theme.cardBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: theme.accent, width: 1.4),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomizationPanel(QrStudioTheme theme) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: context.primaryColor
-            .withValues(alpha: themeState.isDark ? 0.04 : 0.03),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: themeState.cardBorderColor),
+        color: theme.primaryText.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                'Pattern Style',
-                style: context.bodySmall.copyWith(
-                  fontSize: 13,
-                  color: context.primaryColor.withValues(alpha: 0.75),
-                ),
-              ),
-              const Spacer(),
-              InkWell(
-                onTap: _resetCustomization,
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  child: Text(
-                    'Reset',
-                    style: context.bodySmall.copyWith(
-                      fontSize: 12,
-                      color: accent,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: QrModuleStyle.values.map((style) {
-              final selected = _moduleStyle == style;
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    right: style != QrModuleStyle.values.last ? 6 : 0,
-                  ),
-                  child: _MiniOptionButton(
-                    label: style.label,
-                    selected: selected,
-                    accent: accent,
-                    borderColor: themeState.cardBorderColor,
-                    onTap: () => setState(() => _moduleStyle = style),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Corner Eye Shape',
-            style: context.bodySmall.copyWith(
-              fontSize: 13,
-              color: context.primaryColor.withValues(alpha: 0.75),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: QrEyeStyle.values.map((style) {
-              final selected = _eyeStyle == style;
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    right: style != QrEyeStyle.values.last ? 6 : 0,
-                  ),
-                  child: _MiniOptionButton(
-                    label: style.label,
-                    selected: selected,
-                    accent: accent,
-                    borderColor: themeState.cardBorderColor,
-                    onTap: () => setState(() => _eyeStyle = style),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'QR Color',
-            style: context.bodySmall.copyWith(
-              fontSize: 13,
-              color: context.primaryColor.withValues(alpha: 0.75),
-            ),
-          ),
-          const SizedBox(height: 8),
+          _sectionHeader(theme, 'Module Style'),
+          const SizedBox(height: 6),
           Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: _fgColorOptions.map((color) {
-              final selected = _fgColor.toARGB32() == color.toARGB32();
-              return _ColorSwatchDot(
-                color: color,
-                selected: selected,
-                accent: accent,
-                onTap: () => setState(() => _fgColor = color),
+            spacing: 8,
+            children: QrModuleStyle.values.map((s) {
+              return ChoiceChip(
+                label: Text(s.label),
+                selected: _moduleStyle == s,
+                onSelected: (_) => setState(() => _moduleStyle = s),
               );
             }).toList(),
           ),
-          const SizedBox(height: 14),
-          Text(
-            'Background',
-            style: context.bodySmall.copyWith(
-              fontSize: 13,
-              color: context.primaryColor.withValues(alpha: 0.75),
-            ),
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Corner Eye Style'),
+          const SizedBox(height: 6),
           Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: _bgColorOptions.map((color) {
-              final selected = _bgColor.toARGB32() == color.toARGB32();
-              return _ColorSwatchDot(
-                color: color,
-                selected: selected,
-                accent: accent,
-                showLightBorder: true,
-                onTap: () => setState(() => _bgColor = color),
+            spacing: 8,
+            children: QrEyeStyle.values.map((s) {
+              return ChoiceChip(
+                label: Text(s.label),
+                selected: _eyeStyle == s,
+                onSelected: (_) => setState(() => _eyeStyle = s),
               );
             }).toList(),
           ),
-          const SizedBox(height: 14),
-          Text(
-            'Error Correction',
-            style: context.bodySmall.copyWith(
-              fontSize: 13,
-              color: context.primaryColor.withValues(alpha: 0.75),
-            ),
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Gradient Mode'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: QrGradientMode.values.map((g) {
+              return ChoiceChip(
+                label: Text(g.label),
+                selected: _gradientMode == g,
+                onSelected: (_) => setState(() => _gradientMode = g),
+              );
+            }).toList(),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final entry in const [
-                ('L (7%)', QrErrorCorrectLevel.L),
-                ('M (15%)', QrErrorCorrectLevel.M),
-                ('Q (25%)', QrErrorCorrectLevel.Q),
-                ('H (30%)', QrErrorCorrectLevel.H),
-              ])
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: entry.$2 != QrErrorCorrectLevel.H ? 6 : 0,
-                    ),
-                    child: _MiniOptionButton(
-                      label: entry.$1,
-                      selected: _errorCorrectLevel == entry.$2,
-                      accent: accent,
-                      borderColor: themeState.cardBorderColor,
-                      onTap: () =>
-                          setState(() => _errorCorrectLevel = entry.$2),
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Foreground Color'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _fgColorOptions.map((c) {
+              final selected = _fgColor == c;
+              return GestureDetector(
+                onTap: () => setState(() => _fgColor = c),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: c,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected ? theme.accent : Colors.white24,
+                      width: selected ? 2.5 : 1,
                     ),
                   ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (_gradientMode != QrGradientMode.none) ...[
+            const SizedBox(height: 12),
+            _sectionHeader(theme, 'Gradient End Color'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _fgColorOptions.map((c) {
+                final selected = _fgGradientEnd == c;
+                return GestureDetector(
+                  onTap: () => setState(() => _fgGradientEnd = c),
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: c,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? theme.accent : Colors.white24,
+                        width: selected ? 2.5 : 1,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Background Color'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _bgColorOptions.map((c) {
+              final selected = _bgColor == c;
+              return GestureDetector(
+                onTap: () => setState(() => _bgColor = c),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: c,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected ? theme.accent : Colors.black26,
+                      width: selected ? 2.5 : 1,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Center Badge / Logo'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: QrCenterBadgePreset.values.map((preset) {
+              final selected = _centerBadge == preset;
+              return ChoiceChip(
+                avatar: Icon(preset.icon, size: 15),
+                label: Text(preset.label),
+                selected: selected,
+                onSelected: (_) {
+                  if (preset == QrCenterBadgePreset.customImage) {
+                    _pickCustomLogo(theme);
+                  } else {
+                    setState(() => _centerBadge = preset);
+                  }
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          _styledField(
+            theme,
+            controller: _frameLabelCtrl,
+            label: 'Frame Caption (Optional)',
+            hint: 'e.g. SCAN TO PAY',
+          ),
+          const SizedBox(height: 12),
+          _sectionHeader(theme, 'Error Correction'),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final entry in const {
+                'L (7%)': QrErrorCorrectLevel.L,
+                'M (15%)': QrErrorCorrectLevel.M,
+                'Q (25%)': QrErrorCorrectLevel.Q,
+                'H (30%)': QrErrorCorrectLevel.H,
+              }.entries)
+                ChoiceChip(
+                  label: Text(entry.key),
+                  selected: _errorCorrectLevel == entry.value,
+                  onSelected: (_) =>
+                      setState(() => _errorCorrectLevel = entry.value),
                 ),
             ],
           ),
@@ -881,265 +1686,493 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
     );
   }
 
-  Widget _buildScannerSection(ThemeState themeState, Color accent) {
+  Widget _sectionHeader(QrStudioTheme theme, String text) {
+    return Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.bold,
+        letterSpacing: 1.0,
+        color: theme.primaryText.withValues(alpha: 0.65),
+      ),
+    );
+  }
+
+  Widget _buildScannerSection(QrStudioTheme theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
-          child: Container(
-            width: 260,
-            height: 260,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.75),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: _isCameraRunning
-                    ? accent.withValues(alpha: 0.8)
-                    : themeState.cardBorderColor,
-                width: 1.5,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (_isCameraRunning)
-                  _platformHelper.buildCameraPreview(_cameraViewType)
-                else
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.qr_code_scanner_rounded,
-                            size: 48,
-                            color: Colors.white.withValues(alpha: 0.55),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _cameraError ??
-                                'Start camera or upload a QR image to scan',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: _cameraError != null
-                                  ? const Color(0xFFF87171)
-                                  : Colors.white.withValues(alpha: 0.7),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+        Container(
+          height: 270,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: theme.cardBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_isCameraRunning) ...[
+                _platformHelper.buildCameraPreview(_cameraViewType),
                 IgnorePointer(
                   child: CustomPaint(
-                    painter: _ScannerOverlayPainter(
-                      color: _isCameraRunning
-                          ? accent
-                          : Colors.white.withValues(alpha: 0.28),
+                    painter: ScannerOverlayPainter(color: theme.accent),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: IconButton.filled(
+                    tooltip: 'Switch Camera',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                    ),
+                    onPressed: () {
+                      setState(() => _useFrontCamera = !_useFrontCamera);
+                      _startCameraScanner(theme);
+                    },
+                    icon: const Icon(
+                      Icons.cameraswitch_rounded,
+                      color: Colors.white,
                     ),
                   ),
                 ),
-                if (_isCameraRunning)
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: IconButton(
-                      tooltip: 'Switch Camera',
-                      onPressed: _toggleCameraFacing,
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.black54,
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: const Icon(Icons.cameraswitch_rounded, size: 18),
+              ] else
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 48,
+                          color: _cameraError != null
+                              ? const Color(0xFFEF4444)
+                              : theme.accent,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _cameraError ??
+                              'Start camera or upload an image to decode any QR code',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         Row(
           children: [
             Expanded(
-              child: ElevatedButton.icon(
+              child: FilledButton.icon(
                 onPressed: _isStartingCamera
                     ? null
-                    : (_isCameraRunning
-                        ? _stopCameraScanner
-                        : _startCameraScanner),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _isCameraRunning
-                      ? const Color(0xFFEF4444)
-                      : accent,
-                  foregroundColor: _isCameraRunning
-                      ? Colors.white
-                      : (themeState.isDark
-                          ? const Color(0xFF090D16)
-                          : Colors.white),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  elevation: 0,
-                ),
+                    : () {
+                        if (_isCameraRunning) {
+                          _stopCameraScanner();
+                        } else {
+                          _startCameraScanner(theme);
+                        }
+                      },
                 icon: Icon(
                   _isCameraRunning
-                      ? Icons.videocam_off_rounded
+                      ? Icons.stop_rounded
                       : Icons.videocam_rounded,
-                  size: 19,
+                  size: 18,
                 ),
                 label: Text(
                   _isStartingCamera
                       ? 'Starting...'
                       : (_isCameraRunning ? 'Stop Camera' : 'Start Camera'),
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.bold,
-                  ),
                 ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: _scanFromImageFile,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: context.primaryColor,
-                  side: BorderSide(color: themeState.cardBorderColor),
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: Icon(
-                  Icons.image_outlined,
-                  size: 19,
-                  color: accent,
-                ),
-                label: const Text(
-                  'Upload Image',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                onPressed: () => _pickImageToScan(theme),
+                icon: const Icon(Icons.image_search_rounded, size: 18),
+                label: const Text('Upload Image'),
               ),
             ),
           ],
         ),
-        if (_scannedResult != null) ...[
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: themeState.isDark ? 0.08 : 0.06),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: accent.withValues(alpha: 0.45),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 16,
-                      color: accent,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Scanned Result',
-                      style: context.bodySmall.copyWith(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: accent,
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: () => setState(() => _scannedResult = null),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: context.primaryColor.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  _scannedResult!,
-                  style: context.bodyMedium.copyWith(
-                    fontSize: 15,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _ResultActionChip(
-                      icon: Icons.copy_rounded,
-                      label: 'Copy',
-                      accent: accent,
-                      onTap: () {
-                        Clipboard.setData(
-                          ClipboardData(text: _scannedResult!),
-                        );
-                        _showSnack('Copied to clipboard');
-                      },
-                    ),
-                    if (_isValidHttpUrl(_scannedResult!))
-                      _ResultActionChip(
-                        icon: Icons.open_in_new_rounded,
-                        label: 'Open URL',
-                        accent: accent,
-                        onTap: () async {
-                          final uri = Uri.parse(_scannedResult!.trim());
-                          await launchUrl(
-                            uri,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        },
-                      ),
-                    _ResultActionChip(
-                      icon: Icons.qr_code_rounded,
-                      label: 'Edit in Generator',
-                      accent: accent,
-                      onTap: () {
-                        _textController.text = _scannedResult!;
-                        _switchTab(_QrTab.generate);
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+        if (_scannedContent != null) ...[
+          const SizedBox(height: 18),
+          _buildDecodedResultCard(theme, _scannedContent!),
         ],
       ],
     );
   }
+
+  Widget _buildDecodedResultCard(QrStudioTheme theme, ParsedQrContent parsed) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.accent.withValues(alpha: theme.isDark ? 0.12 : 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.accent.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(parsed.kind.icon, color: theme.accent, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      parsed.kind.label.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                        color: theme.accent,
+                      ),
+                    ),
+                    Text(
+                      parsed.summaryTitle,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: theme.primaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Copy Raw',
+                onPressed: () => _copyText(theme, parsed.raw),
+                icon: Icon(Icons.copy_rounded, size: 18, color: theme.accent),
+              ),
+            ],
+          ),
+          if (parsed.fields.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (final f in parsed.fields)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 90,
+                      child: Text(
+                        f.label,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: theme.primaryText.withValues(alpha: 0.62),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SelectableText(
+                        f.value,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: theme.primaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (parsed.primaryActionUrl != null ||
+              parsed.copyableSecret != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (parsed.primaryActionUrl != null)
+                  FilledButton.icon(
+                    onPressed: () =>
+                        _launchActionUrl(theme, parsed.primaryActionUrl!),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: Text(parsed.primaryActionLabel ?? 'Open'),
+                  ),
+                if (parsed.copyableSecret != null)
+                  OutlinedButton.icon(
+                    onPressed: () => _copyText(
+                      theme,
+                      parsed.copyableSecret!,
+                      label: '${parsed.copyableSecretLabel ?? 'Value'} copied',
+                    ),
+                    icon: const Icon(Icons.key_rounded, size: 16),
+                    label: Text(parsed.copyableSecretLabel ?? 'Copy Secret'),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHistorySection(QrStudioTheme theme) {
+    final filtered = _history.where((entry) {
+      switch (_historyFilter) {
+        case _HistoryFilter.all:
+          return true;
+        case _HistoryFilter.favorites:
+          return entry.isFavorite;
+        case _HistoryFilter.generated:
+          return entry.source == QrHistorySource.generated;
+        case _HistoryFilter.scanned:
+          return entry.source == QrHistorySource.scanned;
+      }
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final f in _HistoryFilter.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(
+                            f.name[0].toUpperCase() + f.name.substring(1),
+                          ),
+                          selected: _historyFilter == f,
+                          onSelected: (_) => setState(() => _historyFilter = f),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (_history.isNotEmpty)
+              IconButton(
+                tooltip: 'Clear History',
+                onPressed: () => _confirmClearHistory(theme),
+                icon: const Icon(
+                  Icons.delete_sweep_rounded,
+                  color: Color(0xFFEF4444),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.history_rounded,
+                  size: 42,
+                  color: theme.primaryText.withValues(alpha: 0.35),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'No QR history yet',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: theme.primaryText.withValues(alpha: 0.6),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filtered.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final entry = filtered[index];
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: theme.primaryText.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: theme.cardBorder),
+                ),
+                child: Row(
+                  children: [
+                    Icon(entry.kind.icon, color: theme.accent, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () {
+                          setState(() {
+                            _template = QrTemplateType.textUrl;
+                            _textController.text = entry.data;
+                            _qrData = entry.data;
+                            _activeTab = _QrTab.generate;
+                          });
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.summary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: theme.primaryText,
+                              ),
+                            ),
+                            Text(
+                              '${entry.source.label} • ${entry.kind.label}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: theme.primaryText.withValues(alpha: 0.6),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Favorite',
+                      onPressed: () {
+                        final updated = _history.map((e) {
+                          if (e.id == entry.id) {
+                            return e.copyWith(isFavorite: !e.isFavorite);
+                          }
+                          return e;
+                        }).toList();
+                        _saveHistory(updated);
+                      },
+                      icon: Icon(
+                        entry.isFavorite
+                            ? Icons.star_rounded
+                            : Icons.star_outline_rounded,
+                        color: entry.isFavorite
+                            ? const Color(0xFFF59E0B)
+                            : theme.primaryText.withValues(alpha: 0.5),
+                        size: 20,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy',
+                      onPressed: () => _copyText(theme, entry.data),
+                      icon: Icon(
+                        Icons.copy_rounded,
+                        size: 18,
+                        color: theme.primaryText.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete',
+                      onPressed: () => _confirmDeleteEntry(theme, entry),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: Color(0xFFEF4444),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<void> _confirmDeleteEntry(
+    QrStudioTheme theme,
+    QrHistoryEntry entry,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete QR Entry?'),
+        content: Text('Remove "${entry.summary}" from history?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      _saveHistory(_history.where((e) => e.id != entry.id).toList());
+    }
+  }
+
+  Future<void> _confirmClearHistory(QrStudioTheme theme) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear All History?'),
+        content: const Text(
+          'This will remove all saved and scanned QR codes from this browser.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear All'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      _saveHistory(<QrHistoryEntry>[]);
+    }
+  }
 }
 
-class _MiniOptionButton extends StatelessWidget {
-  const _MiniOptionButton({
+class _ChoicePill extends StatelessWidget {
+  const _ChoicePill({
     required this.label,
+    required this.icon,
     required this.selected,
     required this.accent,
+    required this.primaryText,
     required this.borderColor,
     required this.onTap,
   });
 
   final String label;
+  final IconData icon;
   final bool selected;
   final Color accent;
+  final Color primaryText;
   final Color borderColor;
   final VoidCallback onTap;
 
@@ -1147,179 +2180,35 @@ class _MiniOptionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? accent : borderColor,
-            width: selected ? 1.3 : 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: context.bodySmall.copyWith(
-            fontSize: 12.5,
-            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-            color: selected
-                ? accent
-                : context.primaryColor.withValues(alpha: 0.75),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ColorSwatchDot extends StatelessWidget {
-  const _ColorSwatchDot({
-    required this.color,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-    this.showLightBorder = false,
-  });
-
-  final Color color;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-  final bool showLightBorder;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected
-                ? accent
-                : (showLightBorder
-                    ? const Color(0xFFCBD5E1)
-                    : Colors.white.withValues(alpha: 0.25)),
-            width: selected ? 2.5 : 1,
-          ),
-        ),
-        child: selected
-            ? Icon(
-                Icons.check_rounded,
-                size: 15,
-                color: showLightBorder ? const Color(0xFF0F172A) : Colors.white,
-              )
-            : null,
-      ),
-    );
-  }
-}
-
-class _TabPillButton extends StatelessWidget {
-  const _TabPillButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.accent,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final Color accent;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: isDark ? 0.22 : 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: selected
-                ? Border.all(color: accent.withValues(alpha: 0.65))
-                : Border.all(color: Colors.transparent),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 17,
-                color: selected
-                    ? accent
-                    : context.primaryColor.withValues(alpha: 0.65),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                label,
-                style: context.bodySmall.copyWith(
-                  fontSize: 14.5,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.w600,
-                  color: selected
-                      ? (isDark ? Colors.white : accent)
-                      : context.primaryColor.withValues(alpha: 0.7),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ResultActionChip extends StatelessWidget {
-  const _ResultActionChip({
-    required this.icon,
-    required this.label,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: accent.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: accent.withValues(alpha: 0.35)),
+          color: selected
+              ? accent.withValues(alpha: 0.18)
+              : primaryText.withValues(alpha: 0.04),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: selected ? accent : borderColor),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 14, color: accent),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: context.bodySmall.copyWith(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: context.primaryColor,
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? accent : primaryText.withValues(alpha: 0.65),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                  color: primaryText,
+                ),
               ),
             ),
           ],
@@ -1327,219 +2216,4 @@ class _ResultActionChip extends StatelessWidget {
       ),
     );
   }
-}
-
-class _QrMatrixPainter extends CustomPainter {
-  _QrMatrixPainter({
-    required this.qrImage,
-    required this.foregroundColor,
-    required this.backgroundColor,
-    this.moduleStyle = QrModuleStyle.square,
-    this.eyeStyle = QrEyeStyle.square,
-    this.quietZoneModules = 2,
-  });
-
-  final QrImage qrImage;
-  final Color foregroundColor;
-  final Color backgroundColor;
-  final QrModuleStyle moduleStyle;
-  final QrEyeStyle eyeStyle;
-  final int quietZoneModules;
-
-  bool _isInFinderPattern(int row, int col, int moduleCount) {
-    final inTopLeft = row < 7 && col < 7;
-    final inTopRight = row < 7 && col >= moduleCount - 7;
-    final inBottomLeft = row >= moduleCount - 7 && col < 7;
-    return inTopLeft || inTopRight || inBottomLeft;
-  }
-
-  void _drawFinderPattern(
-    Canvas canvas,
-    int startRow,
-    int startCol,
-    double cellSize,
-    Paint fgPaint,
-    Paint bgPaint,
-  ) {
-    final left = (startCol + quietZoneModules) * cellSize;
-    final top = (startRow + quietZoneModules) * cellSize;
-
-    final outerRect = Rect.fromLTWH(left, top, 7 * cellSize, 7 * cellSize);
-    final middleRect = Rect.fromLTWH(
-      left + cellSize,
-      top + cellSize,
-      5 * cellSize,
-      5 * cellSize,
-    );
-    final innerRect = Rect.fromLTWH(
-      left + 2 * cellSize,
-      top + 2 * cellSize,
-      3 * cellSize,
-      3 * cellSize,
-    );
-
-    switch (eyeStyle) {
-      case QrEyeStyle.square:
-        canvas.drawRect(outerRect, fgPaint);
-        canvas.drawRect(middleRect, bgPaint);
-        canvas.drawRect(innerRect, fgPaint);
-        break;
-      case QrEyeStyle.rounded:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(outerRect, Radius.circular(cellSize * 1.8)),
-          fgPaint,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(middleRect, Radius.circular(cellSize * 1.2)),
-          bgPaint,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(innerRect, Radius.circular(cellSize * 0.7)),
-          fgPaint,
-        );
-        break;
-      case QrEyeStyle.circle:
-        canvas.drawOval(outerRect, fgPaint);
-        canvas.drawOval(middleRect, bgPaint);
-        canvas.drawOval(innerRect, fgPaint);
-        break;
-    }
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bgPaint = Paint()
-      ..color = backgroundColor
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(Offset.zero & size, bgPaint);
-
-    final moduleCount = qrImage.moduleCount;
-    final totalModules = moduleCount + (quietZoneModules * 2);
-    final cellSize = size.width / totalModules;
-
-    final fgPaint = Paint()
-      ..color = foregroundColor
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = moduleStyle != QrModuleStyle.square ||
-          eyeStyle != QrEyeStyle.square;
-
-    // Draw the 3 corner finder patterns
-    _drawFinderPattern(canvas, 0, 0, cellSize, fgPaint, bgPaint);
-    _drawFinderPattern(
-      canvas,
-      0,
-      moduleCount - 7,
-      cellSize,
-      fgPaint,
-      bgPaint,
-    );
-    _drawFinderPattern(
-      canvas,
-      moduleCount - 7,
-      0,
-      cellSize,
-      fgPaint,
-      bgPaint,
-    );
-
-    // Draw remaining modules
-    for (var row = 0; row < moduleCount; row++) {
-      for (var col = 0; col < moduleCount; col++) {
-        if (_isInFinderPattern(row, col, moduleCount)) continue;
-        if (qrImage.isDark(row, col)) {
-          final left = (col + quietZoneModules) * cellSize;
-          final top = (row + quietZoneModules) * cellSize;
-          switch (moduleStyle) {
-            case QrModuleStyle.square:
-              canvas.drawRect(
-                Rect.fromLTWH(left, top, cellSize + 0.35, cellSize + 0.35),
-                fgPaint,
-              );
-              break;
-            case QrModuleStyle.rounded:
-              canvas.drawRRect(
-                RRect.fromRectAndRadius(
-                  Rect.fromLTWH(
-                    left + cellSize * 0.06,
-                    top + cellSize * 0.06,
-                    cellSize * 0.88,
-                    cellSize * 0.88,
-                  ),
-                  Radius.circular(cellSize * 0.32),
-                ),
-                fgPaint,
-              );
-              break;
-            case QrModuleStyle.dots:
-              canvas.drawCircle(
-                Offset(left + cellSize / 2, top + cellSize / 2),
-                cellSize * 0.44,
-                fgPaint,
-              );
-              break;
-          }
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _QrMatrixPainter oldDelegate) {
-    return oldDelegate.qrImage != qrImage ||
-        oldDelegate.foregroundColor != foregroundColor ||
-        oldDelegate.backgroundColor != backgroundColor ||
-        oldDelegate.moduleStyle != moduleStyle ||
-        oldDelegate.eyeStyle != eyeStyle ||
-        oldDelegate.quietZoneModules != quietZoneModules;
-  }
-}
-
-class _ScannerOverlayPainter extends CustomPainter {
-  _ScannerOverlayPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    const double margin = 28;
-    const double corner = 24;
-    final left = margin;
-    final top = margin;
-    final right = size.width - margin;
-    final bottom = size.height - margin;
-
-    // Top-left
-    canvas.drawLine(Offset(left, top + corner), Offset(left, top), paint);
-    canvas.drawLine(Offset(left, top), Offset(left + corner, top), paint);
-
-    // Top-right
-    canvas.drawLine(Offset(right - corner, top), Offset(right, top), paint);
-    canvas.drawLine(Offset(right, top), Offset(right, top + corner), paint);
-
-    // Bottom-left
-    canvas.drawLine(Offset(left, bottom - corner), Offset(left, bottom), paint);
-    canvas.drawLine(Offset(left, bottom), Offset(left + corner, bottom), paint);
-
-    // Bottom-right
-    canvas.drawLine(
-      Offset(right - corner, bottom),
-      Offset(right, bottom),
-      paint,
-    );
-    canvas.drawLine(
-      Offset(right, bottom - corner),
-      Offset(right, bottom),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScannerOverlayPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

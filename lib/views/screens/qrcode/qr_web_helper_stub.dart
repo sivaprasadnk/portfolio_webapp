@@ -39,6 +39,15 @@ class _StubQrPlatformHelper implements QrPlatformHelper {
   }
 
   @override
+  Future<Uint8List?> pickLogoImageBytes() async => null;
+
+  @override
+  String? loadStorageValue(String key) => null;
+
+  @override
+  void saveStorageValue(String key, String value) {}
+
+  @override
   Widget buildCameraPreview(String viewType) {
     return const SizedBox.shrink();
   }

@@ -22,6 +22,12 @@ abstract class QrPlatformHelper {
 
   Future<QrImageScanOutcome> pickAndDecodeImage();
 
+  Future<Uint8List?> pickLogoImageBytes();
+
+  String? loadStorageValue(String key);
+
+  void saveStorageValue(String key, String value);
+
   Widget buildCameraPreview(String viewType);
 }
 
