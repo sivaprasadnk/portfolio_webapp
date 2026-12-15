@@ -210,6 +210,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final storage = _InMemoryQrStorageService();
+    expect(storage.prefs.bgStyle, DynamicBackgroundStyle.xmasSnow);
+    expect(storage.prefs.bgPalette, BackgroundPalette.xmasEve);
     final launchedUris = <Uri>[];
 
     await tester.pumpWidget(
@@ -379,7 +381,7 @@ void main() {
     );
     expect(find.text('Theme & Settings'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
-    expect(find.textContaining('1.0.3+11'), findsWidgets);
+    expect(find.textContaining('1.0.5+13'), findsWidgets);
 
     // Navigate from Drawer to separate Theme & Settings screen
     await tester.tap(find.byKey(const ValueKey('drawer_theme_menu_tile')));
@@ -427,6 +429,33 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(
       find.byKey(const ValueKey('theme_settings_screen')),
+      findsNothing,
+    );
+
+    // Re-open drawer and verify Privacy Policy opens in-app without browser launch
+    scaffoldState.openDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const ValueKey('drawer_privacy_policy_tile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(
+      find.byKey(const ValueKey('privacy_policy_screen')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Privacy Policy for QR Code Studio'),
+      findsOneWidget,
+    );
+    expect(launchedUris, isEmpty);
+
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.byKey(const ValueKey('privacy_policy_screen')),
       findsNothing,
     );
 
@@ -486,5 +515,65 @@ void main() {
       launchedUris.first.toString(),
       contains('dev.sivaprasadnk.qr_code_studio_mobile'),
     );
+  });
+
+  testWidgets('Xmas Snow theme style & Xmas Eve palette persist and render cleanly',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 1440);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _InMemoryQrStorageService();
+    expect(storage.prefs.bgStyle, DynamicBackgroundStyle.xmasSnow);
+    expect(storage.prefs.bgPalette, BackgroundPalette.xmasEve);
+    await tester.pumpWidget(
+      QrCodeStudioApp(
+        storageService: storage,
+        enablePlatformSideEffects: false,
+        urlLauncherOverride: (_) async => true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Open Drawer -> Theme & Settings
+    final scaffoldState =
+        tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffoldState.openDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const ValueKey('drawer_theme_menu_tile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_bg_style_xmasSnow')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_bg_style_xmasSnow')));
+    await tester.pump();
+    expect(storage.prefs.bgStyle, DynamicBackgroundStyle.xmasSnow);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_bg_palette_xmasEve')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_bg_palette_xmasEve')));
+    await tester.pump();
+    expect(storage.prefs.bgPalette, BackgroundPalette.xmasEve);
+
+    // Pump animation frames to ensure Xmas Snow painter renders in both dark & light modes
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_mode_light')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_mode_light')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(storage.prefs.isDark, isFalse);
+
+    final roundTripped = QrStudioPreferences.fromJson(storage.prefs.toJson());
+    expect(roundTripped.bgStyle, DynamicBackgroundStyle.xmasSnow);
+    expect(roundTripped.bgPalette, BackgroundPalette.xmasEve);
+    expect(roundTripped.isDark, isFalse);
   });
 }

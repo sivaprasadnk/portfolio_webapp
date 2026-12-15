@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr/qr.dart';
 import 'package:qr_code_studio_mobile/models/qr_studio_models.dart';
+import 'package:qr_code_studio_mobile/screens/qr_privacy_policy_screen.dart';
 import 'package:qr_code_studio_mobile/screens/qr_theme_settings_screen.dart';
 import 'package:qr_code_studio_mobile/services/qr_local_storage_service.dart';
 import 'package:qr_code_studio_mobile/services/qr_payload_codec.dart';
@@ -22,6 +23,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 export 'package:qr_code_studio_mobile/models/qr_studio_models.dart';
+export 'package:qr_code_studio_mobile/screens/qr_privacy_policy_screen.dart';
 export 'package:qr_code_studio_mobile/screens/qr_theme_settings_screen.dart';
 export 'package:qr_code_studio_mobile/services/qr_local_storage_service.dart';
 export 'package:qr_code_studio_mobile/services/qr_payload_codec.dart';
@@ -242,7 +244,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
   bool _isSharing = false;
 
   // Version & In-App Update state
-  String _appVersion = '1.0.3+11';
+  String _appVersion = '1.0.5+13';
   bool _isCheckingUpdate = false;
   String _updateStatusText = 'Check Google Play for latest version';
 
@@ -1292,8 +1294,18 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
     await _launchExternalUrl('https://sivaprasadnk.dev');
   }
 
-  Future<void> _openPrivacyPolicy() async {
-    await _launchExternalUrl('https://sivaprasadnk.dev/qrcode/privacy-policy');
+  void _openPrivacyPolicy() {
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => QrPrivacyPolicyScreen(
+          prefsListenable: widget.prefsListenable,
+        ),
+      ),
+    );
   }
 
   Future<void> _launchExternalUrl(String url) async {
@@ -4118,6 +4130,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                       ),
                     ),
                     ListTile(
+                      key: const ValueKey('drawer_privacy_policy_tile'),
                       dense: true,
                       onTap: _openPrivacyPolicy,
                       shape: RoundedRectangleBorder(
@@ -4137,8 +4150,8 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                         ),
                       ),
                       trailing: Icon(
-                        Icons.open_in_new_rounded,
-                        size: 15,
+                        Icons.chevron_right_rounded,
+                        size: 18,
                         color: primaryText.withValues(alpha: 0.5),
                       ),
                     ),

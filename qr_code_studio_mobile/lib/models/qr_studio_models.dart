@@ -16,6 +16,7 @@ enum DynamicBackgroundStyle {
   starfield('Cosmic Stars', Icons.auto_awesome_mosaic_rounded),
   neonWaves('Neon Waves', Icons.waves_rounded),
   particles('Constellation', Icons.hub_rounded),
+  xmasSnow('Xmas Snow', Icons.ac_unit_rounded),
   minimal('Minimal Solid', Icons.check_box_outline_blank_rounded);
 
   const DynamicBackgroundStyle(this.label, this.icon);
@@ -65,6 +66,13 @@ enum BackgroundPalette {
     Color(0xFFF0F9FF),
     Color(0xFF0EA5E9),
     Color(0xFF2DD4BF),
+  ),
+  xmasEve(
+    'Xmas Eve',
+    Color(0xFF071412),
+    Color(0xFFF3F8FA),
+    Color(0xFFEF4444),
+    Color(0xFF10B981),
   );
 
   const BackgroundPalette(
@@ -272,8 +280,8 @@ class QrStudioPreferences {
   const QrStudioPreferences({
     this.isDark = true,
     this.visualStyle = AppVisualStyle.glass,
-    this.bgStyle = DynamicBackgroundStyle.aurora,
-    this.bgPalette = BackgroundPalette.themeDefault,
+    this.bgStyle = DynamicBackgroundStyle.xmasSnow,
+    this.bgPalette = BackgroundPalette.xmasEve,
     this.scanAllBarcodes = true,
     this.hapticOnScan = true,
     this.autoCopyOnScan = false,
@@ -326,11 +334,11 @@ class QrStudioPreferences {
       ),
       bgStyle: DynamicBackgroundStyle.values.firstWhere(
         (v) => v.name == (json['bgStyle'] as String?),
-        orElse: () => DynamicBackgroundStyle.aurora,
+        orElse: () => DynamicBackgroundStyle.xmasSnow,
       ),
       bgPalette: BackgroundPalette.values.firstWhere(
         (v) => v.name == (json['bgPalette'] as String?),
-        orElse: () => BackgroundPalette.themeDefault,
+        orElse: () => BackgroundPalette.xmasEve,
       ),
       scanAllBarcodes: json['scanAllBarcodes'] as bool? ?? true,
       hapticOnScan: json['hapticOnScan'] as bool? ?? true,

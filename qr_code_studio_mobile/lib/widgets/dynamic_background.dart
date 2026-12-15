@@ -106,6 +106,8 @@ class _DynamicBackgroundPainter extends CustomPainter {
         _paintNeonWaves(canvas, size, t);
       case DynamicBackgroundStyle.particles:
         _paintConstellation(canvas, size, t);
+      case DynamicBackgroundStyle.xmasSnow:
+        _paintXmasSnow(canvas, size, t);
       case DynamicBackgroundStyle.minimal:
         break;
     }
@@ -258,6 +260,131 @@ class _DynamicBackgroundPainter extends CustomPainter {
       dotPaint.color = (i.isEven ? accent : secondaryAccent)
           .withValues(alpha: isDark ? 0.55 : 0.40);
       canvas.drawCircle(points[i], 3.0, dotPaint);
+    }
+  }
+
+  void _paintXmasSnow(Canvas canvas, Size size, double t) {
+    // Soft winter aurora & festive corner glow.
+    _drawRadialOrb(
+      canvas,
+      Offset(size.width * 0.20, size.height * 0.14),
+      size.shortestSide * 0.62,
+      accent,
+      isDark ? 0.16 : 0.09,
+    );
+    _drawRadialOrb(
+      canvas,
+      Offset(size.width * 0.82, size.height * 0.82),
+      size.shortestSide * 0.65,
+      secondaryAccent,
+      isDark ? 0.15 : 0.09,
+    );
+
+    final snowColor = isDark ? Colors.white : const Color(0xFF64748B);
+    final frostColor = isDark ? const Color(0xFFBAE6FD) : const Color(0xFF38BDF8);
+    final flakePaint = Paint()..style = PaintingStyle.fill;
+    final haloPaint = Paint()..style = PaintingStyle.fill;
+
+    // 1. Layered falling snow particles (integer speed multipliers for seamless looping).
+    for (var i = 0; i < 48; i++) {
+      final seed = i * 41.73;
+      final layer = i % 3; // 0: far, 1: mid, 2: near
+      final speed = layer + 1; // 1, 2, or 3 full wraps per cycle
+      final baseX = ((math.sin(seed) * 0.5 + 0.5) * 1.1 - 0.05) * size.width;
+      final swayAmp = 10.0 + layer * 8.0;
+      final swayFreq = (i % 2) + 1;
+      final x = baseX + math.sin(t * swayFreq + seed) * swayAmp;
+
+      final baseY = (math.cos(seed * 1.37) * 0.5 + 0.5);
+      final yNorm = (baseY + progress * speed) % 1.0;
+      final y = yNorm * (size.height + 32) - 16;
+
+      final radius = 1.2 + layer * 1.15 + (i % 2) * 0.4;
+      final alpha = (isDark ? 0.34 : 0.26) + layer * (isDark ? 0.18 : 0.12);
+      final color = (i % 4 == 0) ? frostColor : snowColor;
+
+      if (layer == 2) {
+        haloPaint.color = color.withValues(alpha: alpha * 0.25);
+        canvas.drawCircle(Offset(x, y), radius * 2.2, haloPaint);
+      }
+      flakePaint.color = color.withValues(alpha: alpha);
+      canvas.drawCircle(Offset(x, y), radius, flakePaint);
+    }
+
+    // 2. Hero 6-pointed crystalline snowflakes gently rotating as they fall.
+    final crystalPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    for (var i = 0; i < 10; i++) {
+      final seed = i * 89.41 + 7.5;
+      final speed = (i % 2) + 1;
+      final baseX = (0.06 + 0.88 * ((i * 29 + 13) % 100) / 100.0) * size.width;
+      final x = baseX + math.sin(t + seed) * 18.0;
+      final baseY = ((i * 53 + 17) % 100) / 100.0;
+      final y = ((baseY + progress * speed) % 1.0) * (size.height + 40) - 20;
+
+      final crystalRadius = 5.5 + (i % 3) * 2.5;
+      final rotation = t * (i.isEven ? 1 : -1) + seed;
+      final alpha = isDark ? 0.42 : 0.32;
+
+      crystalPaint
+        ..color = (i % 3 == 0 ? frostColor : snowColor).withValues(alpha: alpha)
+        ..strokeWidth = 1.15;
+      _drawSnowflakeCrystal(canvas, Offset(x, y), crystalRadius, rotation, crystalPaint);
+    }
+
+    // 3. Subtle festive 4-point starlight sparkles.
+    final sparklePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.2;
+
+    for (var i = 0; i < 12; i++) {
+      final seed = i * 53.19;
+      final px = (0.08 + 0.84 * (math.sin(seed) * 0.5 + 0.5)) * size.width;
+      final py = (0.08 + 0.84 * (math.cos(seed * 1.4) * 0.5 + 0.5)) * size.height;
+      final twinkle = 0.25 + 0.75 * (0.5 + 0.5 * math.sin(t * 2 + i * 1.1));
+      final color = i.isEven ? accent : secondaryAccent;
+      sparklePaint.color = color.withValues(alpha: (isDark ? 0.48 : 0.32) * twinkle);
+
+      final arm = 3.2 + (i % 2) * 1.6;
+      canvas.drawLine(Offset(px - arm, py), Offset(px + arm, py), sparklePaint);
+      canvas.drawLine(Offset(px, py - arm), Offset(px, py + arm), sparklePaint);
+    }
+  }
+
+  void _drawSnowflakeCrystal(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double rotation,
+    Paint paint,
+  ) {
+    for (var arm = 0; arm < 6; arm++) {
+      final angle = rotation + arm * (math.pi / 3);
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      final tip = Offset(center.dx + cosA * radius, center.dy + sinA * radius);
+      canvas.drawLine(center, tip, paint);
+
+      // Small crystalline side ticks near the outer third of each branch.
+      final branchBase = Offset(
+        center.dx + cosA * radius * 0.62,
+        center.dy + sinA * radius * 0.62,
+      );
+      final tickLen = radius * 0.32;
+      for (final sign in const [-1, 1]) {
+        final tickAngle = angle + sign * (math.pi / 4);
+        canvas.drawLine(
+          branchBase,
+          Offset(
+            branchBase.dx + math.cos(tickAngle) * tickLen,
+            branchBase.dy + math.sin(tickAngle) * tickLen,
+          ),
+          paint,
+        );
+      }
     }
   }
 

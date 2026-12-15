@@ -9,6 +9,7 @@ import 'package:spnk/utils/extensions/context_extension.dart';
 import 'package:spnk/views/bloc/theme_switch/theme_bloc.dart';
 import 'package:spnk/views/bloc/theme_switch/theme_state.dart';
 import 'package:spnk/views/screens/qrcode/qr_web_helper.dart';
+import 'package:spnk/views/screens/qrcode/qr_xmas_background.dart';
 import 'package:spnk/views/widgets/portfolio_style_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -69,6 +70,7 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
   String _qrData = '';
   bool _isDownloading = false;
   bool _showCustomize = false;
+  bool _xmasThemeEnabled = true;
 
   // QR Customization state
   QrModuleStyle _moduleStyle = QrModuleStyle.square;
@@ -314,83 +316,114 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
   Widget build(BuildContext context) {
     final isMobile = context.isMobileDevice;
 
-    return PortfolioStyleBackground(
-      child: Theme(
-        data: Theme.of(context).copyWith(
-          hoverColor: Colors.transparent,
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-        ),
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
+    return BlocBuilder<ThemeBloc, ThemeState>(
+      builder: (context, themeState) {
+        final accent = _xmasThemeEnabled
+            ? QrXmasSnowBackground.festiveAccent
+            : themeState.accentColor;
+
+        final scaffold = Theme(
+          data: Theme.of(context).copyWith(
+            hoverColor: Colors.transparent,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+          ),
+          child: Scaffold(
             backgroundColor: Colors.transparent,
-            elevation: 0,
-            centerTitle: true,
-            automaticallyImplyLeading: false,
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.qr_code_2_rounded,
-                  size: 22,
-                  color: context.primaryColor,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'QR Code Studio',
-                  style: context.displaySmall.copyWith(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              centerTitle: true,
+              automaticallyImplyLeading: false,
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.qr_code_2_rounded,
+                    size: 22,
+                    color: _xmasThemeEnabled ? accent : context.primaryColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'QR Code Studio',
+                    style: context.displaySmall.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  key: const ValueKey('qr_web_xmas_theme_toggle'),
+                  tooltip: _xmasThemeEnabled
+                      ? 'Xmas Snow Theme (On)'
+                      : 'Enable Xmas Snow Theme',
+                  onPressed: () {
+                    setState(() {
+                      _xmasThemeEnabled = !_xmasThemeEnabled;
+                    });
+                  },
+                  icon: Icon(
+                    Icons.ac_unit_rounded,
+                    size: 20,
+                    color: _xmasThemeEnabled
+                        ? accent
+                        : context.primaryColor.withValues(alpha: 0.65),
                   ),
                 ),
+                const SizedBox(width: 4),
               ],
             ),
-          ),
-          body: BlocBuilder<ThemeBloc, ThemeState>(
-            builder: (context, themeState) {
-              final accent = themeState.accentColor;
-
-              return Center(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isMobile ? 16 : 24,
-                    vertical: isMobile ? 16 : 28,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: Container(
-                      width: double.infinity,
-                      padding: EdgeInsets.all(isMobile ? 20 : 28),
-                      decoration: BoxDecoration(
-                        color: themeState.cardSurfaceColor,
-                        borderRadius:
-                            BorderRadius.circular(themeState.cardRadius),
-                        border: Border.all(
-                          color: themeState.cardBorderColor,
-                          width: 1.1,
-                        ),
+            body: Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 16 : 24,
+                  vertical: isMobile ? 16 : 28,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Container(
+                    width: double.infinity,
+                    padding: EdgeInsets.all(isMobile ? 20 : 28),
+                    decoration: BoxDecoration(
+                      color: themeState.cardSurfaceColor,
+                      borderRadius:
+                          BorderRadius.circular(themeState.cardRadius),
+                      border: Border.all(
+                        color: _xmasThemeEnabled
+                            ? accent.withValues(alpha: 0.35)
+                            : themeState.cardBorderColor,
+                        width: 1.1,
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildTabSelector(themeState, accent),
-                          const SizedBox(height: 24),
-                          if (_activeTab == _QrTab.generate)
-                            _buildGeneratorSection(themeState, accent)
-                          else
-                            _buildScannerSection(themeState, accent),
-                        ],
-                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildTabSelector(themeState, accent),
+                        const SizedBox(height: 24),
+                        if (_activeTab == _QrTab.generate)
+                          _buildGeneratorSection(themeState, accent)
+                        else
+                          _buildScannerSection(themeState, accent),
+                      ],
                     ),
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+
+        if (_xmasThemeEnabled) {
+          return QrXmasSnowBackground(
+            isDark: themeState.isDark,
+            child: scaffold,
+          );
+        }
+        return PortfolioStyleBackground(child: scaffold);
+      },
     );
   }
 
