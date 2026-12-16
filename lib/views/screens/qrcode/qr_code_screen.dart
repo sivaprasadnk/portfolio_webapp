@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
 import 'package:spnk/utils/extensions/context_extension.dart';
+import 'package:spnk/utils/string_constants.dart';
 import 'package:spnk/views/screens/qrcode/qr_dynamic_background.dart';
 import 'package:spnk/views/screens/qrcode/qr_payload_codec.dart';
 import 'package:spnk/views/screens/qrcode/qr_studio_models.dart';
@@ -906,13 +907,10 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
               const SizedBox(width: 6),
             ],
           ),
-          body: Center(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: isMobile ? 14 : 24,
-                vertical: isMobile ? 12 : 24,
-              ),
-              child: ConstrainedBox(
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 920;
+              final mainCard = ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Container(
                   width: double.infinity,
@@ -941,8 +939,42 @@ class _QrCodeScreenState extends State<QrCodeScreen> {
                     ],
                   ),
                 ),
-              ),
-            ),
+              );
+              final quickLinksCard = _buildQuickLinksCard(
+                studioTheme,
+                isMobile: isMobile,
+              );
+
+              return Center(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isMobile ? 14 : 24,
+                    vertical: isMobile ? 12 : 24,
+                  ),
+                  child: isWide
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Flexible(child: mainCard),
+                            const SizedBox(width: 24),
+                            SizedBox(width: 320, child: quickLinksCard),
+                          ],
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            mainCard,
+                            const SizedBox(height: 20),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 560),
+                              child: quickLinksCard,
+                            ),
+                          ],
+                        ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -2212,6 +2244,221 @@ class _ChoicePill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickLinkApp {
+  const _QuickLinkApp({
+    required this.keyName,
+    required this.title,
+    required this.url,
+    required this.icon,
+    required this.color,
+  });
+
+  final String keyName;
+  final String title;
+  final String url;
+  final IconData icon;
+  final Color color;
+}
+
+extension _QrQuickLinksExtension on _QrCodeScreenState {
+  static const List<_QuickLinkApp> _quickLinks = [
+    _QuickLinkApp(
+      keyName: 'qr_code_studio',
+      title: 'QR Code Studio',
+      url: qrCodePlayStoreLink,
+      icon: Icons.qr_code_2_rounded,
+      color: Color(0xFF38BDF8),
+    ),
+    _QuickLinkApp(
+      keyName: 'sp_video_downloader',
+      title: 'SP Video Downloader',
+      url: spVideoDownloaderPlayStoreLink,
+      icon: Icons.download_for_offline_rounded,
+      color: Color(0xFF10B981),
+    ),
+    _QuickLinkApp(
+      keyName: 'pdf_creator',
+      title: 'PDF Creator',
+      url: pdfCreatorPlayStoreLink,
+      icon: Icons.picture_as_pdf_rounded,
+      color: Color(0xFFF43F5E),
+    ),
+    _QuickLinkApp(
+      keyName: 'moviezapp',
+      title: 'MoviezApp',
+      url: moviezAppPlayStoreLink,
+      icon: Icons.local_movies_rounded,
+      color: Color(0xFFA855F7),
+    ),
+  ];
+
+  Widget _buildQuickLinksCard(
+    QrStudioTheme theme, {
+    required bool isMobile,
+  }) {
+    final primaryText = theme.primaryText;
+
+    return Container(
+      key: const ValueKey('qr_web_quick_links_card'),
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
+      decoration: BoxDecoration(
+        color: theme.cardSurface,
+        borderRadius: BorderRadius.circular(theme.cardRadius),
+        border: Border.all(
+          color: theme.cardBorder,
+          width: 1.15,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.apps_rounded, size: 18, color: theme.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Quick Links',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: primaryText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Explore our apps on Google Play',
+            style: TextStyle(
+              fontSize: 12,
+              color: primaryText.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 14),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _quickLinks.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.05,
+            ),
+            itemBuilder: (context, index) {
+              final app = _quickLinks[index];
+              return _QuickLinkTile(
+                key: ValueKey('qr_quick_link_${app.keyName}'),
+                app: app,
+                theme: theme,
+                onTap: () => _launchActionUrl(theme, app.url),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickLinkTile extends StatelessWidget {
+  const _QuickLinkTile({
+    super.key,
+    required this.app,
+    required this.theme,
+    required this.onTap,
+  });
+
+  final _QuickLinkApp app;
+  final QrStudioTheme theme;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryText = theme.primaryText;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Ink(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: primaryText.withValues(alpha: 0.04),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: theme.cardBorder,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: app.color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: app.color.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Icon(
+                      app.icon,
+                      size: 20,
+                      color: app.color,
+                    ),
+                  ),
+                  Icon(
+                    Icons.open_in_new_rounded,
+                    size: 14,
+                    color: primaryText.withValues(alpha: 0.45),
+                  ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    app.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: primaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Play Store',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: app.color,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
