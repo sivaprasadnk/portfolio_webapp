@@ -576,4 +576,155 @@ void main() {
     expect(roundTripped.bgPalette, BackgroundPalette.xmasEve);
     expect(roundTripped.isDark, isFalse);
   });
+
+  testWidgets('asks for review once per session while using the app',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 1440);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _InMemoryQrStorageService();
+    await tester.pumpWidget(
+      QrCodeStudioApp(
+        storageService: storage,
+        enablePlatformSideEffects: false,
+        urlLauncherOverride: (_) async => true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Enter text to generate a QR code
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://sivaprasadnk.dev',
+    );
+    await tester.pump();
+
+    // First usage action (copy payload) schedules the in-session review prompt
+    await tester.tap(find.byTooltip('Copy payload'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rate_app_confirm_dialog')), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('rate_app_confirm_dialog')),
+      findsOneWidget,
+    );
+
+    // Dismiss the review dialog
+    await tester.tap(find.byKey(const ValueKey('rate_app_cancel_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('rate_app_confirm_dialog')), findsNothing);
+
+    // Second usage action in the same session should NOT prompt again
+    await tester.tap(find.byTooltip('Copy payload'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(find.byKey(const ValueKey('rate_app_confirm_dialog')), findsNothing);
+  });
+
+  testWidgets(
+      'defers session review prompt if drawer is open and prompts on next action once closed',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 1440);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _InMemoryQrStorageService();
+    await tester.pumpWidget(
+      QrCodeStudioApp(
+        storageService: storage,
+        enablePlatformSideEffects: false,
+        urlLauncherOverride: (_) async => true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://sivaprasadnk.dev',
+    );
+    await tester.pump();
+
+    // Trigger action then open drawer before the 900ms delay elapses
+    await tester.tap(find.byTooltip('Copy payload'));
+    await tester.pump();
+    final scaffoldState =
+        tester.firstState<ScaffoldState>(find.byType(Scaffold));
+    scaffoldState.openDrawer();
+    await tester.pump(const Duration(milliseconds: 1000));
+
+    // Should not interrupt while drawer is open
+    expect(find.byKey(const ValueKey('rate_app_confirm_dialog')), findsNothing);
+
+    // Close drawer and perform another action; now it should prompt once
+    scaffoldState.closeDrawer();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.byTooltip('Copy payload'));
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('rate_app_confirm_dialog')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('camera scanner shows zoom controls and updates zoom level',
+      (tester) async {
+    tester.view.physicalSize = const Size(720, 1440);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _InMemoryQrStorageService();
+    await tester.pumpWidget(
+      QrCodeStudioApp(
+        storageService: storage,
+        enablePlatformSideEffects: false,
+        urlLauncherOverride: (_) async => true,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Switch to Scan tab
+    await tester.tap(find.byKey(const ValueKey('tab_scan')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // Zoom controls are hidden before camera starts
+    expect(find.byKey(const ValueKey('camera_zoom_controls')), findsNothing);
+
+    // Start Camera
+    await tester.tap(find.text('Start Camera'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.byKey(const ValueKey('camera_zoom_controls')), findsOneWidget);
+    expect(find.byKey(const ValueKey('camera_zoom_slider')), findsOneWidget);
+    expect(find.text('1.0x'), findsOneWidget);
+
+    // Tap Zoom In
+    await tester.tap(find.byKey(const ValueKey('camera_zoom_in_btn')));
+    await tester.pump();
+    expect(find.text('1.6x'), findsOneWidget);
+
+    // Tap Zoom Out
+    await tester.tap(find.byKey(const ValueKey('camera_zoom_out_btn')));
+    await tester.pump();
+    expect(find.text('1.0x'), findsOneWidget);
+
+    // Stop Camera hides zoom controls
+    await tester.tap(find.text('Stop Camera'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('camera_zoom_controls')), findsNothing);
+  });
 }

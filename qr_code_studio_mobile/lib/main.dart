@@ -244,14 +244,20 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
   bool _isSharing = false;
 
   // Version & In-App Update state
-  String _appVersion = '1.0.5+13';
+  String _appVersion = '1.0.6+14';
   bool _isCheckingUpdate = false;
   String _updateStatusText = 'Check Google Play for latest version';
+
+  // In-session review prompt state (asks at most once per session)
+  bool _hasPromptedReviewThisSession = false;
+  Timer? _sessionReviewTimer;
 
   // Scanner state
   MobileScannerController? _scannerController;
   bool _isCameraRunning = false;
   bool _torchEnabled = false;
+  double _zoomScale = 0.0;
+  double _baseZoomScale = 0.0;
   String? _cameraError;
   String? _scannedResult;
   String _scannedFormatLabel = 'QR Code';
@@ -698,7 +704,34 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
     }
   }
 
+  void _scheduleSessionReviewPrompt() {
+    if (_hasPromptedReviewThisSession || _sessionReviewTimer != null) return;
+    _sessionReviewTimer = Timer(const Duration(milliseconds: 900), () {
+      _sessionReviewTimer = null;
+      if (!mounted || _hasPromptedReviewThisSession) return;
+      final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      final isDrawerOpen = _scaffoldKey.currentState?.isDrawerOpen ?? false;
+      final lifecycleState = WidgetsBinding.instance.lifecycleState;
+      final isAppResumed =
+          lifecycleState == null || lifecycleState == AppLifecycleState.resumed;
+      if (!isCurrentRoute ||
+          isDrawerOpen ||
+          !isAppResumed ||
+          _isCameraRunning ||
+          _isSaving ||
+          _isSharing) {
+        return;
+      }
+      FocusManager.instance.primaryFocus?.unfocus();
+      unawaited(_confirmAndRateApp());
+    });
+  }
+
   Future<void> _confirmAndRateApp() async {
+    _hasPromptedReviewThisSession = true;
+    _sessionReviewTimer?.cancel();
+    _sessionReviewTimer = null;
+
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
     }
@@ -816,6 +849,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
 
   @override
   void dispose() {
+    _sessionReviewTimer?.cancel();
     _stopCameraScanner();
     _scannerController?.dispose();
     _customLogoImage?.dispose();
@@ -921,6 +955,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
       _cameraError = null;
       _isCameraRunning = true;
       _torchEnabled = false;
+      _zoomScale = 0.0;
     });
   }
 
@@ -929,11 +964,26 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
       setState(() {
         _isCameraRunning = false;
         _torchEnabled = false;
+        _zoomScale = 0.0;
       });
     }
     try {
       await _scannerController?.stop();
     } catch (_) {}
+  }
+
+  void _setCameraZoom(double next) {
+    final clamped = next.clamp(0.0, 1.0);
+    if ((clamped - _zoomScale).abs() < 0.005 &&
+        !(clamped == 0.0 && _zoomScale != 0.0) &&
+        !(clamped == 1.0 && _zoomScale != 1.0)) {
+      return;
+    }
+    setState(() => _zoomScale = clamped);
+    final controller = _scannerController;
+    if (controller != null) {
+      unawaited(controller.setZoomScale(clamped).catchError((_) {}));
+    }
   }
 
   void _onBarcodeDetect(BarcodeCapture capture) {
@@ -987,6 +1037,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
           ? '$formatLabel scanned & copied to clipboard'
           : '$formatLabel scanned successfully',
     );
+    _scheduleSessionReviewPrompt();
   }
 
   Future<void> _scanFromGalleryImage() async {
@@ -1081,6 +1132,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
       );
       if (!mounted) return;
       _showSnack('QR code saved to Gallery & History');
+      _scheduleSessionReviewPrompt();
     } catch (_) {
       if (mounted) {
         _showSnack('Could not save QR code to Gallery.');
@@ -1127,7 +1179,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
         setState(() => _isSharing = false);
       }
 
-      await SharePlus.instance.share(
+      final shareResult = await SharePlus.instance.share(
         ShareParams(
           files: [
             XFile(
@@ -1141,6 +1193,9 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
           sharePositionOrigin: shareOrigin,
         ),
       );
+      if (shareResult.status != ShareResultStatus.dismissed) {
+        _scheduleSessionReviewPrompt();
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _isSharing = false);
@@ -1845,6 +1900,7 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                       ),
                     );
                     _showSnack('Payload copied to clipboard');
+                    _scheduleSessionReviewPrompt();
                   }
                 : null,
             style: IconButton.styleFrom(
@@ -2893,37 +2949,50 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                           fit: StackFit.expand,
                           children: [
                             if (_isCameraRunning && _scannerController != null)
-                              MobileScanner(
-                                controller: _scannerController!,
-                                onDetect: _onBarcodeDetect,
-                                errorBuilder: (context, error) {
-                                  return Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(20),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.videocam_off_rounded,
-                                            size: 44,
-                                            color: Colors.white
-                                                .withValues(alpha: 0.6),
-                                          ),
-                                          const SizedBox(height: 12),
-                                          Text(
-                                            error.errorDetails?.message ??
-                                                error.errorCode.message,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontSize: 13.5,
-                                              color: Color(0xFFF87171),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                              GestureDetector(
+                                onScaleStart: (_) =>
+                                    _baseZoomScale = _zoomScale,
+                                onScaleUpdate: (details) {
+                                  if (details.pointerCount < 2 &&
+                                      details.scale == 1.0) {
+                                    return;
+                                  }
+                                  _setCameraZoom(
+                                    _baseZoomScale + (details.scale - 1.0) * 0.5,
                                   );
                                 },
+                                child: MobileScanner(
+                                  controller: _scannerController!,
+                                  onDetect: _onBarcodeDetect,
+                                  errorBuilder: (context, error) {
+                                    return Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(20),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.videocam_off_rounded,
+                                              size: 44,
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.6),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              error.errorDetails?.message ??
+                                                  error.errorCode.message,
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                color: Color(0xFFF87171),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                               )
                             else
                               Center(
@@ -2994,8 +3063,10 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                                     const SizedBox(width: 6),
                                     IconButton(
                                       tooltip: 'Switch Camera',
-                                      onPressed: () =>
-                                          _scannerController?.switchCamera(),
+                                      onPressed: () {
+                                        setState(() => _zoomScale = 0.0);
+                                        _scannerController?.switchCamera();
+                                      },
                                       style: IconButton.styleFrom(
                                         backgroundColor: Colors.black54,
                                         foregroundColor: Colors.white,
@@ -3006,6 +3077,121 @@ class _QrCodeMobileScreenState extends State<QrCodeMobileScreen> {
                                       ),
                                     ),
                                   ],
+                                ),
+                              ),
+                            if (_isCameraRunning && _scannerController != null)
+                              Positioned(
+                                left: 12,
+                                right: 12,
+                                bottom: 10,
+                                child: Container(
+                                  key: const ValueKey('camera_zoom_controls'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.14),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      IconButton(
+                                        key: const ValueKey(
+                                            'camera_zoom_out_btn'),
+                                        tooltip: 'Zoom Out',
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        onPressed: _zoomScale > 0.0
+                                            ? () => _setCameraZoom(
+                                                _zoomScale - 0.15)
+                                            : null,
+                                        icon: Icon(
+                                          Icons.zoom_out_rounded,
+                                          size: 18,
+                                          color: _zoomScale > 0.0
+                                              ? Colors.white
+                                              : Colors.white38,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: SliderTheme(
+                                          data: SliderTheme.of(context)
+                                              .copyWith(
+                                            trackHeight: 3,
+                                            thumbShape:
+                                                const RoundSliderThumbShape(
+                                              enabledThumbRadius: 7,
+                                            ),
+                                            overlayShape:
+                                                const RoundSliderOverlayShape(
+                                              overlayRadius: 14,
+                                            ),
+                                          ),
+                                          child: Slider(
+                                            key: const ValueKey(
+                                                'camera_zoom_slider'),
+                                            value: _zoomScale,
+                                            min: 0.0,
+                                            max: 1.0,
+                                            activeColor: accent,
+                                            inactiveColor: Colors.white24,
+                                            onChanged: _setCameraZoom,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        key: const ValueKey(
+                                            'camera_zoom_in_btn'),
+                                        tooltip: 'Zoom In',
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        onPressed: _zoomScale < 1.0
+                                            ? () => _setCameraZoom(
+                                                _zoomScale + 0.15)
+                                            : null,
+                                        icon: Icon(
+                                          Icons.zoom_in_rounded,
+                                          size: 18,
+                                          color: _zoomScale < 1.0
+                                              ? Colors.white
+                                              : Colors.white38,
+                                        ),
+                                      ),
+                                      GestureDetector(
+                                        onTap: _zoomScale > 0.0
+                                            ? () => _setCameraZoom(0.0)
+                                            : null,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                          ),
+                                          child: Text(
+                                            '${(1.0 + _zoomScale * 4.0).toStringAsFixed(1)}x',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: _zoomScale > 0.0
+                                                  ? accent
+                                                  : Colors.white70,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                           ],
