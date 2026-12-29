@@ -23,6 +23,7 @@ import 'package:spnk/views/screens/privacy_policy/chronocraft_privacy_policy_scr
 import 'package:spnk/views/screens/privacy_policy/qrcode_privacy_policy_screen.dart';
 import 'package:spnk/views/screens/privacy_policy/sp_video_saver_privacy_policy_screen.dart';
 import 'package:spnk/views/screens/privacy_policy/yt_downloader_privacy_policy_screen.dart';
+import 'package:spnk/views/screens/projects/projects_showcase_screen.dart';
 import 'package:spnk/views/screens/qrcode/qr_code_screen.dart';
 import 'package:spnk/views/screens/racing/racing_portfolio_screen.dart';
 import 'package:spnk/views/screens/solar/solar_system_screen.dart';
@@ -130,6 +131,10 @@ class MyApp extends StatelessWidget {
                   const SpVideoSaverPrivacyPolicyScreen(),
               QrCodeScreen.routeName: (context) => const QrCodeScreen(),
               '${QrCodeScreen.routeName}/': (context) => const QrCodeScreen(),
+              ProjectsShowcaseScreen.routeName: (context) =>
+                  const ProjectsShowcaseScreen(),
+              '${ProjectsShowcaseScreen.routeName}/': (context) =>
+                  const ProjectsShowcaseScreen(),
               ArcadeScreen.routeName: (context) => const ArcadeScreen(),
               '${ArcadeScreen.routeName}/': (context) => const ArcadeScreen(),
               YtDownloaderScreen.routeName: (context) =>
@@ -169,6 +174,14 @@ class MyApp extends StatelessWidget {
                 return MaterialPageRoute(
                   settings: settings,
                   builder: (_) => const QrCodeScreen(),
+                );
+              }
+              if (name == '/projects' ||
+                  name.startsWith('/projects/') ||
+                  name.startsWith('/projects?')) {
+                return MaterialPageRoute(
+                  settings: settings,
+                  builder: (_) => const ProjectsShowcaseScreen(),
                 );
               }
               if (name.startsWith('/arcade')) {
@@ -287,6 +300,12 @@ class SplashScreen extends StatelessWidget {
     }
     if (path.startsWith('/qrcode') || fragment.startsWith('/qrcode')) {
       return const QrCodeScreen();
+    }
+    if (path == '/projects' ||
+        path.startsWith('/projects/') ||
+        fragment == '/projects' ||
+        fragment.startsWith('/projects/')) {
+      return const ProjectsShowcaseScreen();
     }
     if (path.startsWith('/arcade') || fragment.startsWith('/arcade')) {
       return const ArcadeScreen();
