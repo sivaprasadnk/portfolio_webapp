@@ -27,6 +27,7 @@ class ShowcaseProject {
     required this.secondaryAccent,
     required this.icon,
     this.isPlayStoreLive = true,
+    this.playStoreInstalls,
     this.webUrl,
     this.internalWebRoute,
     this.privacyPolicyUrl,
@@ -42,12 +43,15 @@ class ShowcaseProject {
   final Set<ShowcaseCategory> categories;
   final String playStoreUrl;
   final bool isPlayStoreLive;
+  final String? playStoreInstalls;
   final String? webUrl;
   final String? internalWebRoute;
   final String? privacyPolicyUrl;
   final Color accentColor;
   final Color secondaryAccent;
   final IconData icon;
+
+  String? get playStorePackageId => Uri.tryParse(playStoreUrl)?.queryParameters['id'];
 
   bool matchesFilter(ShowcaseCategory filter) {
     if (filter == ShowcaseCategory.all) return true;
@@ -74,6 +78,7 @@ const List<ShowcaseProject> showcaseProjects = [
       ShowcaseCategory.entertainment,
     },
     playStoreUrl: moviezAppPlayStoreLink,
+    playStoreInstalls: '500+',
     privacyPolicyUrl: 'https://sivaprasadnk.dev/moviez-app/privacy-policy/',
     accentColor: Color(0xFFF43F5E),
     secondaryAccent: Color(0xFFFB7185),
@@ -98,6 +103,7 @@ const List<ShowcaseProject> showcaseProjects = [
       ShowcaseCategory.utilities,
     },
     playStoreUrl: qrCodePlayStoreLink,
+    playStoreInstalls: '5+',
     webUrl: qrCodeToolLink,
     internalWebRoute: '/qrcode',
     privacyPolicyUrl: 'https://sivaprasadnk.dev/qrcode/privacy-policy',
@@ -123,6 +129,7 @@ const List<ShowcaseProject> showcaseProjects = [
       ShowcaseCategory.utilities,
     },
     playStoreUrl: spVideoDownloaderPlayStoreLink,
+    playStoreInstalls: '10+',
     privacyPolicyUrl: 'https://sivaprasadnk.dev/sp-video-saver/privacy-policy/',
     accentColor: Color(0xFF10B981),
     secondaryAccent: Color(0xFF34D399),
@@ -146,6 +153,7 @@ const List<ShowcaseProject> showcaseProjects = [
       ShowcaseCategory.utilities,
     },
     playStoreUrl: pdfCreatorPlayStoreLink,
+    playStoreInstalls: '100+',
     privacyPolicyUrl: 'https://sivaprasadnk.dev/pdf-creator/privacy-policy/',
     accentColor: Color(0xFFF59E0B),
     secondaryAccent: Color(0xFFFBBF24),
@@ -169,6 +177,7 @@ const List<ShowcaseProject> showcaseProjects = [
       ShowcaseCategory.utilities,
     },
     playStoreUrl: starryWeatherPlayStoreLink,
+    playStoreInstalls: '1+',
     privacyPolicyUrl: 'https://sivaprasadnk.dev/starry-weather/privacy-policy/',
     accentColor: Color(0xFF38BDF8),
     secondaryAccent: Color(0xFF818CF8),

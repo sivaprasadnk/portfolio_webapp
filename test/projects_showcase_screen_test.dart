@@ -37,6 +37,13 @@ void main() {
     expect(find.text('Coming Soon on Play Store'), findsOneWidget);
     expect(find.text('Open Web App'), findsOneWidget);
 
+    // Download pills on every live Play Store app card
+    expect(find.text('500+ downloads'), findsOneWidget);
+    expect(find.text('5+ downloads'), findsOneWidget);
+    expect(find.text('10+ downloads'), findsOneWidget);
+    expect(find.text('100+ downloads'), findsOneWidget);
+    expect(find.text('1+ downloads'), findsOneWidget);
+
     // Filter to Web apps only -> should show only QR Code Studio
     await tester.tap(find.text('Web (1)'));
     await tester.pumpAndSettle();

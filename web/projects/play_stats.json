@@ -1,0 +1,25 @@
+{
+  "updatedAt": "2026-12-29T07:37:00Z",
+  "apps": {
+    "moviezapp": {
+      "packageId": "com.spverse.moviezapp",
+      "installs": "500+"
+    },
+    "qr_code_studio": {
+      "packageId": "dev.sivaprasadnk.qr_code_studio_mobile",
+      "installs": "5+"
+    },
+    "sp_video_downloader": {
+      "packageId": "dev.sivaprasadnk.universal_video_downloader_mobile",
+      "installs": "10+"
+    },
+    "pdf_studio": {
+      "packageId": "com.sptpra.pdf_creator",
+      "installs": "100+"
+    },
+    "starry_weather": {
+      "packageId": "dev.sivaprasadnk.weather_app",
+      "installs": "1+"
+    }
+  }
+}

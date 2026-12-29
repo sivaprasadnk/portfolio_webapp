@@ -1,5 +1,9 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:http/http.dart' as http;
 import 'package:spnk/utils/string_constants.dart';
 import 'package:spnk/views/screens/projects/showcase_project_model.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,6 +19,60 @@ class ProjectsShowcaseScreen extends StatefulWidget {
 
 class _ProjectsShowcaseScreenState extends State<ProjectsShowcaseScreen> {
   ShowcaseCategory _selectedCategory = ShowcaseCategory.all;
+  Map<String, String> _livePlayStoreInstalls = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      _loadPlayStoreStats();
+    }
+  }
+
+  Future<void> _loadPlayStoreStats() async {
+    try {
+      final uri = Uri.base.resolve('projects/play_stats.json');
+      final response = await http
+          .get(uri)
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return;
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return;
+      final apps = decoded['apps'];
+      if (apps is! Map<String, dynamic>) return;
+
+      final parsed = <String, String>{};
+      apps.forEach((key, value) {
+        if (value is String && value.trim().isNotEmpty) {
+          parsed[key] = value.trim();
+        } else if (value is Map<String, dynamic>) {
+          final installs = value['installs'];
+          if (installs is String && installs.trim().isNotEmpty) {
+            parsed[key] = installs.trim();
+          }
+        }
+      });
+
+      if (!mounted || parsed.isEmpty) return;
+      setState(() {
+        _livePlayStoreInstalls = parsed;
+      });
+    } catch (_) {
+      // Fall back silently to bundled playStoreInstalls values.
+    }
+  }
+
+  String? _installsFor(ShowcaseProject project) {
+    final byId = _livePlayStoreInstalls[project.id];
+    if (byId != null && byId.isNotEmpty) return byId;
+    final pkg = project.playStorePackageId;
+    if (pkg != null) {
+      final byPkg = _livePlayStoreInstalls[pkg];
+      if (byPkg != null && byPkg.isNotEmpty) return byPkg;
+    }
+    return project.playStoreInstalls;
+  }
 
   List<ShowcaseProject> get _filteredProjects => showcaseProjects
       .where((p) => p.matchesFilter(_selectedCategory))
@@ -103,6 +161,7 @@ class _ProjectsShowcaseScreenState extends State<ProjectsShowcaseScreen> {
                             const SizedBox(height: 28),
                             _ProjectsGrid(
                               projects: _filteredProjects,
+                              installsFor: _installsFor,
                               onOpenPlayStore: (project) =>
                                   _launchExternalUrl(project.playStoreUrl),
                               onOpenWebApp: _openWebApp,
@@ -472,12 +531,14 @@ class _CategoryFilterBar extends StatelessWidget {
 class _ProjectsGrid extends StatelessWidget {
   const _ProjectsGrid({
     required this.projects,
+    required this.installsFor,
     required this.onOpenPlayStore,
     required this.onOpenWebApp,
     required this.onOpenPrivacyPolicy,
   });
 
   final List<ShowcaseProject> projects;
+  final String? Function(ShowcaseProject) installsFor;
   final ValueChanged<ShowcaseProject> onOpenPlayStore;
   final ValueChanged<ShowcaseProject> onOpenWebApp;
   final ValueChanged<String> onOpenPrivacyPolicy;
@@ -508,6 +569,7 @@ class _ProjectsGrid extends StatelessWidget {
               width: itemWidth,
               child: _ProjectCard(
                 project: project,
+                playStoreInstalls: installsFor(project),
                 onOpenPlayStore: () => onOpenPlayStore(project),
                 onOpenWebApp: () => onOpenWebApp(project),
                 onOpenPrivacyPolicy: project.privacyPolicyUrl != null
@@ -525,12 +587,14 @@ class _ProjectsGrid extends StatelessWidget {
 class _ProjectCard extends StatefulWidget {
   const _ProjectCard({
     required this.project,
+    this.playStoreInstalls,
     required this.onOpenPlayStore,
     required this.onOpenWebApp,
     this.onOpenPrivacyPolicy,
   });
 
   final ShowcaseProject project;
+  final String? playStoreInstalls;
   final VoidCallback onOpenPlayStore;
   final VoidCallback onOpenWebApp;
   final VoidCallback? onOpenPrivacyPolicy;
@@ -624,6 +688,12 @@ class _ProjectCardState extends State<_ProjectCard> {
                           accentColor: project.accentColor,
                         ),
                       ),
+                      if (project.isPlayStoreLive &&
+                          widget.playStoreInstalls != null &&
+                          widget.playStoreInstalls!.isNotEmpty)
+                        _DownloadsBadge(
+                          installs: widget.playStoreInstalls!,
+                        ),
                       if (!project.isPlayStoreLive)
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -880,6 +950,46 @@ class _ProjectCardState extends State<_ProjectCard> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DownloadsBadge extends StatelessWidget {
+  const _DownloadsBadge({required this.installs});
+
+  final String installs;
+
+  @override
+  Widget build(BuildContext context) {
+    const badgeColor = Color(0xFF34D399);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: badgeColor.withValues(alpha: 0.38),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.download_rounded,
+            size: 12,
+            color: badgeColor,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$installs downloads',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: badgeColor,
+            ),
+          ),
+        ],
       ),
     );
   }
